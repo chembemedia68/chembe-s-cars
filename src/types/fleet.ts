@@ -1,0 +1,146 @@
+export type VehicleCategory = 'all' | 'Pickup 4x4' | 'SUV';
+
+export type YardLocation = 'all' | 'Lusaka' | 'Kitwe' | 'Ndola';
+
+export type VehicleStatus = 'Available' | 'Reserved' | 'Confirmed';
+
+export type CurrencyCode = 'ZMW' | 'USD';
+
+export type SortOption = 'featured' | 'price-asc' | 'price-desc' | 'mileage-asc' | 'year-desc';
+
+export type FuelFilter = 'all' | 'Diesel' | 'Hybrid';
+
+export type UserRole = 'admin' | 'buyer';
+
+export type UserStatus = 'active' | 'suspended';
+
+export type InquiryStatus = 'new' | 'contacted' | 'resolved';
+
+export type TestDriveStatus = 'scheduled' | 'completed' | 'canceled';
+
+export interface FeatureSettings {
+  currencySwitcher: boolean;
+  compareVehicles: boolean;
+  favoritesWatchlist: boolean;
+  financeCalculator: boolean;
+  tradeInEstimator: boolean;
+  sellYourCar: boolean;
+  recentlyViewed: boolean;
+  deliveryEstimator: boolean;
+  driverReviews: boolean;
+  testDriveScheduler: boolean;
+  announcementEnabled: boolean;
+  announcementText: string;
+  usdExchangeRate: number;
+}
+
+export interface Vehicle {
+  id: string;
+  title: string;
+  shortTitle: string;
+  year: number;
+  make: string;
+  model: string;
+  specs: string;
+  shortSpecs: string;
+  category: Exclude<VehicleCategory, 'all'>;
+  yard: Exclude<YardLocation, 'all'>;
+  yardAddress: string;
+  priceZmw: number;
+  mileageKm: number;
+  fuel: string;
+  transmission: string;
+  drivetrain: string;
+  engine: string;
+  color: string;
+  seats: number;
+  image: string;
+  description: string;
+  inspectionHighlights: string[];
+  documents: string[];
+  isUserListing?: boolean;
+  sellerPhone?: string;
+}
+
+export interface UserAccount {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string;
+  password: string;
+  role: UserRole;
+  status: UserStatus;
+  createdAt: string;
+  lastLoginAt?: string;
+}
+
+export interface PublicUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+}
+
+export interface ReservationOrder {
+  reference: string;
+  vehicleIds: string[];
+  vehicles: Array<{
+    id: string;
+    title: string;
+    yard: string;
+    priceZmw: number;
+  }>;
+  totalZmw: number;
+  tradeInCreditZmw?: number;
+  customerName: string;
+  customerEmail: string;
+  createdAt: string;
+  holdUntil: string;
+}
+
+export interface InquiryRecord {
+  id: string;
+  name: string;
+  phone: string;
+  message: string;
+  vehicleId?: string;
+  yard?: Exclude<YardLocation, 'all'>;
+  preferredDate?: string;
+  preferredTime?: string;
+  status?: InquiryStatus;
+  createdAt: string;
+}
+
+export interface TestDriveBooking {
+  id: string;
+  vehicleId?: string;
+  vehicleTitle: string;
+  yard: Exclude<YardLocation, 'all'>;
+  date: string;
+  timeSlot: string;
+  name: string;
+  phone: string;
+  notes?: string;
+  status?: TestDriveStatus;
+  createdAt: string;
+}
+
+export interface ReviewRecord {
+  id: string;
+  author: string;
+  city: string;
+  vehiclePurchased: string;
+  rating: number;
+  comment: string;
+  hidden?: boolean;
+  createdAt: string;
+}
+
+export interface TradeInResult {
+  vehicleLabel: string;
+  lowZmw: number;
+  midZmw: number;
+  highZmw: number;
+  condition: 'Excellent' | 'Good' | 'Fair';
+  yard: Exclude<YardLocation, 'all'>;
+}

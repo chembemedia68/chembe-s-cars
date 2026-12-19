@@ -1,0 +1,97 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand-navy: #0D2B6B;
+  --color-brand-gold: #E8A300;
+  --color-brand-emerald: #007A33;
+
+  --color-light-primary: #001748;
+  --color-light-on-primary: #FFFFFF;
+  --color-light-primary-container: #0D2B6B;
+  --color-light-on-primary-container: #DBE1FF;
+
+  --color-light-secondary: #7E5700;
+  --color-light-on-secondary: #FFFFFF;
+  --color-light-secondary-container: #FFB623;
+  --color-light-on-secondary-container: #281900;
+
+  --color-light-tertiary: #005320;
+  --color-light-on-tertiary: #FFFFFF;
+  --color-light-tertiary-container: #C6FFC8;
+  --color-light-on-tertiary-container: #002109;
+
+  --color-light-error: #BA1A1A;
+  --color-light-on-error: #FFFFFF;
+  --color-light-error-container: #FFDAD5;
+  --color-light-on-error-container: #930009;
+
+  --color-light-background: #F9F9FF;
+  --color-light-on-background: #141C28;
+  --color-light-surface: #F9F9FF;
+  --color-light-surface-dim: #D2DAEC;
+  --color-light-surface-bright: #F9F9FF;
+  --color-light-surface-container-lowest: #FFFFFF;
+  --color-light-surface-container-low: #F0F3FF;
+  --color-light-surface-container: #E7EEFF;
+  --color-light-surface-container-high: #E1E8FA;
+  --color-light-surface-container-highest: #DBE3F4;
+  --color-light-on-surface: #141C28;
+  --color-light-surface-variant: #E1E2EE;
+  --color-light-on-surface-variant: #444650;
+  --color-light-outline: #757681;
+  --color-light-outline-variant: #C5C6D2;
+  --color-light-inverse-surface: #29313E;
+  --color-light-inverse-on-surface: #EBF1FF;
+  --color-light-inverse-primary: #B3C5FF;
+  --color-light-shadow: #000000;
+  --color-light-scrim: #000000;
+
+  --font-display: "Instrument Sans", system-ui, sans-serif;
+  --font-headline: "Instrument Sans", system-ui, sans-serif;
+  --font-title: "Instrument Sans", system-ui, sans-serif;
+  --font-body: "Alata", system-ui, sans-serif;
+  --font-label: "Instrument Sans", system-ui, sans-serif;
+  --font-mono: "Red Hat Mono", ui-monospace, monospace;
+
+  --radius-sm: 4px;
+  --radius-default: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    overflow-x: clip;
+  }
+
+  body {
+    margin: 0;
+    background-color: #F9F9FF;
+    color: #141C28;
+    font-family: "Alata", system-ui, sans-serif;
+    overflow-x: clip;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
