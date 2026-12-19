@@ -3,6 +3,8 @@ import {
   CalendarClock,
   CalendarDays,
   CarFront,
+  Eye,
+  EyeOff,
   Heart,
   LogOut,
   MessageSquare,
@@ -23,6 +25,8 @@ import type {
 } from '../types/fleet';
 
 export type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset';
+
+const REMEMBERED_EMAIL_KEY = 'chembe_cars_remembered_email';
 
 interface AuthModalProps {
   open: boolean;
@@ -70,6 +74,9 @@ export function AuthModal({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [rememberLogin, setRememberLogin] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -82,6 +89,13 @@ export function AuthModal({
       const prefilledEmail = params.get('email');
       const path = window.location.pathname.toLowerCase();
       const isRecoveryHash = window.location.hash.includes('type=recovery');
+
+      let savedEmail = '';
+      try {
+        savedEmail = window.localStorage.getItem(REMEMBERED_EMAIL_KEY) ?? '';
+      } catch {
+        savedEmail = '';
+      }
 
       if (initialMode === 'reset' || path === '/reset-password' || isRecoveryHash) {
         setMode('reset');
@@ -99,9 +113,15 @@ export function AuthModal({
       } else {
         setMode(initialMode);
         setNotice(null);
+        if (savedEmail) {
+          setEmail(savedEmail);
+          setRememberLogin(true);
+        }
       }
 
       setConfirmPassword('');
+      setShowPassword(false);
+      setShowConfirmPassword(false);
       setError(null);
       setSubmitting(false);
     }
@@ -218,8 +238,18 @@ export function AuthModal({
         return;
       }
 
+      try {
+        if (rememberLogin) {
+          window.localStorage.setItem(REMEMBERED_EMAIL_KEY, trimmedEmail);
+        } else {
+          window.localStorage.removeItem(REMEMBERED_EMAIL_KEY);
+        }
+      } catch {
+        // ignore storage quota errors
+      }
+
       setName('');
-      setEmail('');
+      if (!rememberLogin) setEmail('');
       setPassword('');
       onClose();
       window.location.href = '/';
@@ -554,6 +584,8 @@ export function AuthModal({
                   </span>
                   <input
                     type="email"
+                    name="email"
+                    autoComplete="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -578,6 +610,7 @@ export function AuthModal({
                         onClick={() => {
                           setMode('forgot');
                           setPassword('');
+                          setShowPassword(false);
                           setError(null);
                           setNotice(null);
                         }}
@@ -587,16 +620,32 @@ export function AuthModal({
                       </button>
                     )}
                   </div>
-                  <input
-                    id="auth-password-input"
-                    type="password"
-                    required
-                    minLength={mode === 'reset' ? 6 : 4}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder={mode === 'reset' ? 'Enter new password' : 'Enter password'}
-                    className="w-full rounded-lg border border-light-outline-variant bg-light-surface px-3.5 py-2.5 min-h-[42px] font-body text-[14px] text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
-                  />
+                  <div className="relative">
+                    <input
+                      id="auth-password-input"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                      required
+                      minLength={mode === 'reset' ? 6 : 4}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={mode === 'reset' ? 'Enter new password' : 'Enter password'}
+                      className="w-full rounded-lg border border-light-outline-variant bg-light-surface pl-3.5 pr-10 py-2.5 min-h-[42px] font-body text-[14px] text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-7 h-7 rounded-md text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -605,15 +654,45 @@ export function AuthModal({
                   <span className="font-label text-[12px] font-semibold text-light-on-surface">
                     Confirm new password
                   </span>
+                  <div className="relative">
+                    <input
+                      name="confirm-password"
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      minLength={6}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter new password"
+                      className="w-full rounded-lg border border-light-outline-variant bg-light-surface pl-3.5 pr-10 py-2.5 min-h-[42px] font-body text-[14px] text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword((prev) => !prev)}
+                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-7 h-7 rounded-md text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                    >
+                      {showConfirmPassword ? (
+                        <EyeOff className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                </label>
+              )}
+
+              {mode === 'signin' && (
+                <label className="inline-flex items-center gap-2 cursor-pointer select-none">
                   <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter new password"
-                    className="w-full rounded-lg border border-light-outline-variant bg-light-surface px-3.5 py-2.5 min-h-[42px] font-body text-[14px] text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                    type="checkbox"
+                    checked={rememberLogin}
+                    onChange={(e) => setRememberLogin(e.target.checked)}
+                    className="w-4 h-4 rounded border-light-outline-variant accent-light-primary cursor-pointer"
                   />
+                  <span className="font-body text-[12px] text-light-on-surface-variant">
+                    Remember my email for next sign in
+                  </span>
                 </label>
               )}
 
