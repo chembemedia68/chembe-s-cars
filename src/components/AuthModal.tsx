@@ -1,27 +1,18 @@
 import { useEffect, useState } from 'react';
-import {
-  CalendarClock,
-  CalendarDays,
-  CarFront,
-  Eye,
-  EyeOff,
-  Heart,
-  LogOut,
-  MessageSquare,
-  ShieldCheck,
-  Trash2,
-  User,
-  X,
-} from 'lucide-react';
-import { formatMoney } from '../utils/currency';
+import { Eye, EyeOff, X } from 'lucide-react';
 import { supabase } from '../supabaseClient';
+import { UserProfileView } from './UserProfileView';
 import type {
   CurrencyCode,
   InquiryRecord,
+  PriceAlert,
   PublicUser,
   ReservationOrder,
+  SavedSearch,
   TestDriveBooking,
+  UserProfileSettings,
   Vehicle,
+  VehicleNote,
 } from '../types/fleet';
 
 export type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset';
@@ -34,11 +25,16 @@ interface AuthModalProps {
   currency: CurrencyCode;
   exchangeRate?: number;
   currentUser: PublicUser | null;
+  allVehicles: Vehicle[];
   orders: ReservationOrder[];
   testDrives: TestDriveBooking[];
   savedVehicles: Vehicle[];
   userListings: Vehicle[];
   inquiries: InquiryRecord[];
+  userSettings: UserProfileSettings;
+  savedSearches: SavedSearch[];
+  priceAlerts: PriceAlert[];
+  vehicleNotes: VehicleNote[];
   onClose: () => void;
   onSignIn: (email: string, password: string) => string | null;
   onSignUp: (name: string, email: string, password: string) => string | null;
@@ -47,6 +43,16 @@ interface AuthModalProps {
   onSelectVehicle: (vehicle: Vehicle) => void;
   onDeleteListing: (id: string) => void;
   onOpenAdmin: () => void;
+  onUpdateProfile: (updates: Partial<PublicUser>) => void;
+  onUpdateUserSettings: (next: UserProfileSettings) => void;
+  onCurrencyChange: (currency: CurrencyCode) => void;
+  onApplySavedSearch: (search: SavedSearch) => void;
+  onDeleteSavedSearch: (id: string) => void;
+  onAddPriceAlert: (vehicle: Vehicle, targetPriceZmw: number) => void;
+  onDeletePriceAlert: (id: string) => void;
+  onSaveVehicleNote: (vehicleId: string, text: string) => void;
+  onClearRecentlyViewed: () => void;
+  onNotify?: (msg: string) => void;
 }
 
 export function AuthModal({
@@ -55,19 +61,34 @@ export function AuthModal({
   currency,
   exchangeRate,
   currentUser,
+  allVehicles,
   orders,
   testDrives,
   savedVehicles,
   userListings,
   inquiries,
+  userSettings,
+  savedSearches,
+  priceAlerts,
+  vehicleNotes,
   onClose,
   onSignIn,
-  onSignUp,
+  onSignUp: _onSignUp,
   onSignOut,
   onCancelTestDrive,
   onSelectVehicle,
   onDeleteListing,
   onOpenAdmin,
+  onUpdateProfile,
+  onUpdateUserSettings,
+  onCurrencyChange,
+  onApplySavedSearch,
+  onDeleteSavedSearch,
+  onAddPriceAlert,
+  onDeletePriceAlert,
+  onSaveVehicleNote,
+  onClearRecentlyViewed,
+  onNotify,
 }: AuthModalProps) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [name, setName] = useState('');
@@ -269,7 +290,9 @@ export function AuthModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant p-6 md:p-7 shadow-xl flex flex-col gap-5"
+        className={`w-full ${
+          currentUser && mode !== 'reset' ? 'max-w-2xl' : 'max-w-md'
+        } max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant p-6 md:p-7 shadow-xl flex flex-col gap-5`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-4">
@@ -282,7 +305,7 @@ export function AuthModal({
               : mode === 'forgot'
               ? 'Forgot Password'
               : currentUser
-              ? 'Buyer Account'
+              ? 'My Profile & Settings'
               : "Chembe's Cars Account"}
           </h2>
           <button
@@ -296,212 +319,37 @@ export function AuthModal({
         </div>
 
         {currentUser && mode !== 'reset' ? (
-          <div className="flex flex-col gap-5">
-            <div className="rounded-xl bg-light-surface-container-low border border-light-outline-variant p-4 flex items-center gap-3">
-              <div className="w-11 h-11 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
-                <User className="w-5 h-5" aria-hidden="true" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <p className="font-title text-[16px] font-semibold text-light-on-surface truncate">
-                    {currentUser.name}
-                  </p>
-                  {currentUser.role === 'admin' && (
-                    <span className="px-2 py-0.5 rounded-full font-label text-[10px] font-semibold uppercase tracking-wide shrink-0 bg-light-secondary-container text-light-on-secondary-container">
-                      {currentUser.role}
-                    </span>
-                  )}
-                </div>
-                <p className="font-body text-[13px] text-light-on-surface-variant truncate">
-                  {currentUser.email}
-                </p>
-              </div>
-            </div>
-
-            {currentUser.role === 'admin' && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenAdmin();
-                }}
-                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-light-primary text-light-on-primary font-label text-[14px] font-semibold hover:bg-light-primary-container transition-colors cursor-pointer"
-              >
-                <ShieldCheck className="w-4 h-4 text-light-secondary-container" aria-hidden="true" />
-                <span>Open Admin Console</span>
-              </button>
-            )}
-
-            {/* Saved Watchlist */}
-            <div className="flex flex-col gap-2">
-              <h3 className="font-label text-[13px] font-semibold text-light-on-surface flex items-center gap-1.5">
-                <Heart className="w-4 h-4 text-light-error" aria-hidden="true" />
-                <span>Saved Watchlist ({savedVehicles.length})</span>
-              </h3>
-              {savedVehicles.length === 0 ? (
-                <p className="font-body text-[12px] text-light-on-surface-variant">
-                  Tap the heart icon on any car to save it here.
-                </p>
-              ) : (
-                <div className="flex flex-col gap-1.5">
-                  {savedVehicles.map((car) => (
-                    <button
-                      key={car.id}
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onSelectVehicle(car);
-                      }}
-                      className="rounded-lg border border-light-outline-variant px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-light-surface-container-low cursor-pointer"
-                    >
-                      <span className="font-label text-[13px] font-semibold text-light-on-surface truncate">
-                        {car.title}
-                      </span>
-                      <span className="font-mono text-[12px] font-semibold text-light-primary tabular-nums shrink-0">
-                        {formatMoney(car.priceZmw, currency, exchangeRate)}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Scheduled Test Drives */}
-            {testDrives.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <h3 className="font-label text-[13px] font-semibold text-light-on-surface flex items-center gap-1.5">
-                  <CalendarDays className="w-4 h-4 text-light-primary" aria-hidden="true" />
-                  <span>Scheduled Test Drives ({testDrives.length})</span>
-                </h3>
-                <div className="flex flex-col gap-2">
-                  {testDrives.map((td) => (
-                    <div
-                      key={td.id}
-                      className="rounded-lg border border-light-outline-variant p-3 flex items-start justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-label text-[13px] font-semibold text-light-on-surface truncate">
-                          {td.vehicleTitle}
-                        </p>
-                        <p className="font-mono text-[11px] text-light-primary tabular-nums">
-                          {td.date} · {td.timeSlot} · {td.yard}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => onCancelTestDrive(td.id)}
-                        className="text-light-error font-label text-[11px] font-semibold hover:underline cursor-pointer shrink-0"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Confirmed Reservations */}
-            <div className="flex flex-col gap-2">
-              <h3 className="font-label text-[13px] font-semibold text-light-on-surface flex items-center gap-1.5">
-                <CalendarClock className="w-4 h-4 text-light-primary" aria-hidden="true" />
-                <span>Confirmed Reservations ({orders.length})</span>
-              </h3>
-              {orders.length === 0 ? (
-                <p className="font-body text-[12px] text-light-on-surface-variant">
-                  No confirmed vehicle holds yet.
-                </p>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  {orders.map((order) => (
-                    <div
-                      key={order.reference}
-                      className="rounded-lg border border-light-outline-variant p-3 flex flex-col gap-1"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[12px] font-semibold text-light-primary tabular-nums">
-                          {order.reference}
-                        </span>
-                        <span className="font-mono text-[13px] font-semibold text-light-on-surface tabular-nums">
-                          {formatMoney(order.totalZmw, currency, exchangeRate)}
-                        </span>
-                      </div>
-                      <p className="font-body text-[12px] text-light-on-surface-variant">
-                        {order.vehicles.map((v) => v.title).join(', ')}
-                      </p>
-                      <p className="font-label text-[11px] font-semibold text-light-tertiary">
-                        48-hour hold until {order.holdUntil}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Seller Listings */}
-            {userListings.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <h3 className="font-label text-[13px] font-semibold text-light-on-surface flex items-center gap-1.5">
-                  <CarFront className="w-4 h-4 text-brand-emerald" aria-hidden="true" />
-                  <span>My Seller Listings ({userListings.length})</span>
-                </h3>
-                <div className="flex flex-col gap-1.5">
-                  {userListings.map((car) => (
-                    <div
-                      key={car.id}
-                      className="rounded-lg border border-light-outline-variant px-3 py-2 flex items-center justify-between gap-2"
-                    >
-                      <span className="font-label text-[13px] font-semibold text-light-on-surface truncate">
-                        {car.title}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteListing(car.id)}
-                        aria-label={`Remove listing ${car.title}`}
-                        className="text-light-error hover:underline cursor-pointer shrink-0"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Recent Inquiries */}
-            {inquiries.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <h3 className="font-label text-[13px] font-semibold text-light-on-surface flex items-center gap-1.5">
-                  <MessageSquare className="w-4 h-4 text-light-primary" aria-hidden="true" />
-                  <span>Recent Inquiries ({inquiries.length})</span>
-                </h3>
-                <div className="flex flex-col gap-2 max-h-32 overflow-y-auto">
-                  {inquiries.slice(0, 3).map((inq) => (
-                    <div
-                      key={inq.id}
-                      className="rounded-lg bg-light-surface border border-light-outline-variant p-2.5 text-[12px]"
-                    >
-                      <p className="font-mono font-semibold text-light-primary">#{inq.id}</p>
-                      <p className="font-body text-light-on-surface-variant line-clamp-2">
-                        {inq.message}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                onSignOut();
-                onClose();
-              }}
-              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg border border-light-outline-variant text-light-error font-label text-[14px] font-semibold hover:bg-light-error-container/40 transition-colors cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" aria-hidden="true" />
-              <span>Sign Out</span>
-            </button>
-          </div>
+          <UserProfileView
+            currentUser={currentUser}
+            currency={currency}
+            exchangeRate={exchangeRate}
+            allVehicles={allVehicles}
+            orders={orders}
+            testDrives={testDrives}
+            savedVehicles={savedVehicles}
+            userListings={userListings}
+            inquiries={inquiries}
+            userSettings={userSettings}
+            savedSearches={savedSearches}
+            priceAlerts={priceAlerts}
+            vehicleNotes={vehicleNotes}
+            onClose={onClose}
+            onSignOut={onSignOut}
+            onOpenAdmin={onOpenAdmin}
+            onCancelTestDrive={onCancelTestDrive}
+            onSelectVehicle={onSelectVehicle}
+            onDeleteListing={onDeleteListing}
+            onUpdateProfile={onUpdateProfile}
+            onUpdateUserSettings={onUpdateUserSettings}
+            onCurrencyChange={onCurrencyChange}
+            onApplySavedSearch={onApplySavedSearch}
+            onDeleteSavedSearch={onDeleteSavedSearch}
+            onAddPriceAlert={onAddPriceAlert}
+            onDeletePriceAlert={onDeletePriceAlert}
+            onSaveVehicleNote={onSaveVehicleNote}
+            onClearRecentlyViewed={onClearRecentlyViewed}
+            onNotify={onNotify}
+          />
         ) : (
           <>
             {(mode === 'signin' || mode === 'signup') && (

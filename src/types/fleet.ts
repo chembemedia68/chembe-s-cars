@@ -79,6 +79,48 @@ export interface PublicUser {
   name: string;
   email: string;
   role: UserRole;
+  phone?: string;
+  city?: string;
+  avatarPath?: string;
+  preferredYard?: Exclude<YardLocation, 'all'>;
+  memberSince?: string;
+}
+
+export interface UserProfileSettings {
+  preferredYard: Exclude<YardLocation, 'all'>;
+  preferredProvince: string;
+  priceDropEmails: boolean;
+  testDriveSms: boolean;
+  newArrivalsNewsletter: boolean;
+  monthlyBudgetZmw: number;
+  downPaymentPct: number;
+  loanTermMonths: number;
+}
+
+export interface SavedSearch {
+  id: string;
+  label: string;
+  query: string;
+  category: VehicleCategory;
+  yard: YardLocation;
+  fuel: FuelFilter;
+  maxPriceZmw: number;
+  sortBy: SortOption;
+  createdAt: string;
+}
+
+export interface PriceAlert {
+  id: string;
+  vehicleId: string;
+  vehicleTitle: string;
+  targetPriceZmw: number;
+  createdAt: string;
+}
+
+export interface VehicleNote {
+  vehicleId: string;
+  text: string;
+  updatedAt: string;
 }
 
 export interface ReservationOrder {

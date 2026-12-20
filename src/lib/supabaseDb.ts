@@ -541,6 +541,26 @@ export async function touchLastLoginDb(email: string): Promise<void> {
   }
 }
 
+export async function updateOwnProfileDb(fields: {
+  name: string;
+  phone?: string;
+}): Promise<string | null> {
+  const authUserId = await getActiveAuthUserId();
+  if (!authUserId) return null;
+  const { error } = await supabase
+    .from('profiles')
+    .update({
+      name: fields.name.trim(),
+      phone: fields.phone?.trim() || null,
+    })
+    .eq('user_id', authUserId);
+  if (error) {
+    handleDbError('update own profile', error);
+    return error.message;
+  }
+  return null;
+}
+
 // -----------------------------------------------------------------------------
 // Reservations
 // -----------------------------------------------------------------------------

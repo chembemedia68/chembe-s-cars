@@ -39,6 +39,7 @@ import {
   updateAppSettingsDb,
   updateDeliveryRateDb,
   updateInquiryStatusDb,
+  updateOwnProfileDb,
   updateProfileDb,
   updateReviewHiddenDb,
   updateTestDriveStatusDb,
@@ -48,6 +49,7 @@ import {
 } from './lib/supabaseDb';
 import {
   DEFAULT_FEATURE_SETTINGS,
+  DEFAULT_USER_PROFILE_SETTINGS,
   INITIAL_ACCOUNTS,
   INITIAL_REVIEWS,
   PROVINCE_DELIVERIES,
@@ -60,16 +62,20 @@ import type {
   FuelFilter,
   InquiryRecord,
   InquiryStatus,
+  PriceAlert,
   PublicUser,
   ReservationOrder,
   ReviewRecord,
+  SavedSearch,
   SortOption,
   TestDriveBooking,
   TestDriveStatus,
   TradeInResult,
   UserAccount,
+  UserProfileSettings,
   Vehicle,
   VehicleCategory,
+  VehicleNote,
   VehicleStatus,
   YardLocation,
 } from './types/fleet';
@@ -95,6 +101,10 @@ const STORAGE_KEYS = {
   currentUser: 'chembes_cars_current_user_v1',
   currency: 'chembes_cars_currency_v1',
   tradeInCredit: 'chembes_cars_trade_in_credit_v1',
+  userSettings: 'chembes_cars_user_settings_v1',
+  savedSearches: 'chembes_cars_saved_searches_v1',
+  priceAlerts: 'chembes_cars_price_alerts_v1',
+  vehicleNotes: 'chembes_cars_vehicle_notes_v1',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -149,6 +159,11 @@ function normalizeCurrentUser(raw: unknown, accounts: UserAccount[]): PublicUser
       name: matched.name,
       email: matched.email,
       role: matched.role,
+      phone: candidate.phone ?? matched.phone,
+      city: candidate.city,
+      avatarPath: candidate.avatarPath,
+      preferredYard: candidate.preferredYard,
+      memberSince: candidate.memberSince ?? matched.createdAt,
     };
   }
   return {
@@ -156,6 +171,11 @@ function normalizeCurrentUser(raw: unknown, accounts: UserAccount[]): PublicUser
     name: candidate.name || email.split('@')[0] || 'Buyer',
     email,
     role: candidate.role === 'admin' ? 'admin' : 'buyer',
+    phone: candidate.phone,
+    city: candidate.city,
+    avatarPath: candidate.avatarPath,
+    preferredYard: candidate.preferredYard,
+    memberSince: candidate.memberSince,
   };
 }
 
@@ -263,6 +283,19 @@ export default function App() {
       initialAccounts
     );
   });
+  const [userSettings, setUserSettings] = useState<UserProfileSettings>(() => ({
+    ...DEFAULT_USER_PROFILE_SETTINGS,
+    ...readStorage<Partial<UserProfileSettings>>(STORAGE_KEYS.userSettings, {}),
+  }));
+  const [savedSearches, setSavedSearches] = useState<SavedSearch[]>(() =>
+    readStorage<SavedSearch[]>(STORAGE_KEYS.savedSearches, [])
+  );
+  const [priceAlerts, setPriceAlerts] = useState<PriceAlert[]>(() =>
+    readStorage<PriceAlert[]>(STORAGE_KEYS.priceAlerts, [])
+  );
+  const [vehicleNotes, setVehicleNotes] = useState<VehicleNote[]>(() =>
+    readStorage<VehicleNote[]>(STORAGE_KEYS.vehicleNotes, [])
+  );
 
   // Overlays & modals
   const [cartOpen, setCartOpen] = useState(false);
@@ -330,6 +363,10 @@ export default function App() {
       window.localStorage.setItem(STORAGE_KEYS.inquiries, JSON.stringify(inquiries));
       window.localStorage.setItem(STORAGE_KEYS.reviews, JSON.stringify(reviews));
       window.localStorage.setItem(STORAGE_KEYS.accounts, JSON.stringify(accounts));
+      window.localStorage.setItem(STORAGE_KEYS.userSettings, JSON.stringify(userSettings));
+      window.localStorage.setItem(STORAGE_KEYS.savedSearches, JSON.stringify(savedSearches));
+      window.localStorage.setItem(STORAGE_KEYS.priceAlerts, JSON.stringify(priceAlerts));
+      window.localStorage.setItem(STORAGE_KEYS.vehicleNotes, JSON.stringify(vehicleNotes));
       if (currentUser) {
         window.localStorage.setItem(STORAGE_KEYS.currentUser, JSON.stringify(currentUser));
       } else {
@@ -355,6 +392,10 @@ export default function App() {
     reviews,
     accounts,
     currentUser,
+    userSettings,
+    savedSearches,
+    priceAlerts,
+    vehicleNotes,
   ]);
 
   // Persist per-user storefront preferences to Supabase (debounced)
@@ -995,6 +1036,130 @@ export default function App() {
     showToast('Signed out of Chembe’s Cars account.');
   }, [showToast]);
 
+  // User Profile & Settings handlers
+  const handleUpdateProfile = useCallback(
+    (updates: Partial<PublicUser>) => {
+      setCurrentUser((prev) => {
+        if (!prev) return prev;
+        const next: PublicUser = { ...prev, ...updates };
+        if (updates.name !== undefined || updates.phone !== undefined) {
+          void updateOwnProfileDb({
+            name: next.name,
+            phone: next.phone,
+          });
+          setAccounts((accPrev) =>
+            accPrev.map((acc) =>
+              acc.email.toLowerCase() === prev.email.toLowerCase()
+                ? { ...acc, name: next.name, phone: next.phone }
+                : acc
+            )
+          );
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleSaveCurrentSearch = useCallback(() => {
+    if (!currentUser) {
+      setAuthInitialMode('signin');
+      setAuthModalOpen(true);
+      showToast('Sign in to save searches to your profile.');
+      return;
+    }
+    const labelParts = [
+      searchQuery.trim() || (category === 'all' ? 'All Fleet' : category),
+      yard === 'all' ? 'All Yards' : yard,
+      fuelFilter === 'all' ? '' : fuelFilter,
+      maxPriceZmw < 2000000 ? `≤ ZMW ${(maxPriceZmw / 1000).toFixed(0)}k` : '',
+    ].filter(Boolean);
+    const newSearch: SavedSearch = {
+      id: `SRCH-${Date.now().toString(36).toUpperCase()}`,
+      label: labelParts.join(' · '),
+      query: searchQuery,
+      category,
+      yard,
+      fuel: fuelFilter,
+      maxPriceZmw,
+      sortBy,
+      createdAt: new Date().toISOString(),
+    };
+    setSavedSearches((prev) => [newSearch, ...prev].slice(0, 15));
+    showToast('Search saved to your profile.');
+  }, [currentUser, searchQuery, category, yard, fuelFilter, maxPriceZmw, sortBy, showToast]);
+
+  const handleApplySavedSearch = useCallback(
+    (search: SavedSearch) => {
+      setSearchQuery(search.query);
+      setCategory(search.category);
+      setYard(search.yard);
+      setFuelFilter(search.fuel);
+      setMaxPriceZmw(search.maxPriceZmw);
+      setSortBy(search.sortBy);
+      const fleetEl = document.getElementById('fleet');
+      if (fleetEl) fleetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      showToast(`Applied saved search: ${search.label}`);
+    },
+    [showToast]
+  );
+
+  const handleDeleteSavedSearch = useCallback(
+    (id: string) => {
+      setSavedSearches((prev) => prev.filter((item) => item.id !== id));
+      showToast('Saved search removed.');
+    },
+    [showToast]
+  );
+
+  const handleAddPriceAlert = useCallback(
+    (vehicle: Vehicle, targetPriceZmw: number) => {
+      setPriceAlerts((prev) => {
+        const filtered = prev.filter((item) => item.vehicleId !== vehicle.id);
+        return [
+          {
+            id: `ALT-${Date.now().toString(36).toUpperCase()}`,
+            vehicleId: vehicle.id,
+            vehicleTitle: vehicle.title,
+            targetPriceZmw,
+            createdAt: new Date().toISOString(),
+          },
+          ...filtered,
+        ];
+      });
+      showToast(`Price alert set for ${vehicle.shortTitle}.`);
+    },
+    [showToast]
+  );
+
+  const handleDeletePriceAlert = useCallback(
+    (id: string) => {
+      setPriceAlerts((prev) => prev.filter((item) => item.id !== id));
+      showToast('Price alert removed.');
+    },
+    [showToast]
+  );
+
+  const handleSaveVehicleNote = useCallback(
+    (vehicleId: string, text: string) => {
+      setVehicleNotes((prev) => {
+        const without = prev.filter((n) => n.vehicleId !== vehicleId);
+        if (!text) return without;
+        return [
+          { vehicleId, text, updatedAt: new Date().toISOString() },
+          ...without,
+        ];
+      });
+      showToast(text ? 'Vehicle note saved.' : 'Vehicle note cleared.');
+    },
+    [showToast]
+  );
+
+  const handleClearRecentlyViewed = useCallback(() => {
+    setRecentIds([]);
+    showToast('Recently viewed history cleared.');
+  }, [showToast]);
+
   // Admin Console CRUD handlers
   const handleUpdateSettings = useCallback((next: FeatureSettings) => {
     setSettings(next);
@@ -1574,6 +1739,7 @@ export default function App() {
           onDeleteUserListing={handleDeleteUserListing}
           onSelectVehicle={handleSelectVehicle}
           onRequestTestDrive={handleRequestTestDrive}
+          onSaveCurrentSearch={handleSaveCurrentSearch}
         />
 
         <ToolsAndRecentSection
@@ -1738,11 +1904,16 @@ export default function App() {
         currency={effectiveCurrency}
         exchangeRate={exchangeRate}
         currentUser={currentUser}
+        allVehicles={vehicles}
         orders={orders}
         testDrives={testDrives}
         savedVehicles={savedVehicles}
         userListings={userListings}
         inquiries={inquiries}
+        userSettings={userSettings}
+        savedSearches={savedSearches}
+        priceAlerts={priceAlerts}
+        vehicleNotes={vehicleNotes}
         onClose={() => setAuthModalOpen(false)}
         onSignIn={handleSignIn}
         onSignUp={handleSignUp}
@@ -1751,6 +1922,16 @@ export default function App() {
         onSelectVehicle={handleSelectVehicle}
         onDeleteListing={handleDeleteUserListing}
         onOpenAdmin={() => setAdminViewOpen(true)}
+        onUpdateProfile={handleUpdateProfile}
+        onUpdateUserSettings={setUserSettings}
+        onCurrencyChange={setCurrency}
+        onApplySavedSearch={handleApplySavedSearch}
+        onDeleteSavedSearch={handleDeleteSavedSearch}
+        onAddPriceAlert={handleAddPriceAlert}
+        onDeletePriceAlert={handleDeletePriceAlert}
+        onSaveVehicleNote={handleSaveVehicleNote}
+        onClearRecentlyViewed={handleClearRecentlyViewed}
+        onNotify={showToast}
       />
 
       <LegalModal doc={legalDoc} onClose={() => setLegalDoc(null)} />

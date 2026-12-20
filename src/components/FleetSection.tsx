@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Bookmark,
   Car,
   Check,
   ChevronDown,
@@ -54,6 +55,7 @@ interface FleetSectionProps {
   onDeleteUserListing: (id: string) => void;
   onSelectVehicle: (vehicle: Vehicle) => void;
   onRequestTestDrive: (vehicle: Vehicle) => void;
+  onSaveCurrentSearch?: () => void;
 }
 
 const CATEGORY_OPTIONS: Array<{ value: VehicleCategory; label: string; mobileLabel: string }> = [
@@ -109,6 +111,7 @@ export function FleetSection({
   onDeleteUserListing,
   onSelectVehicle,
   onRequestTestDrive,
+  onSaveCurrentSearch,
 }: FleetSectionProps) {
   const [showAdvanced, setShowAdvanced] = useState(false);
 
@@ -329,6 +332,17 @@ export function FleetSection({
                     aria-hidden="true"
                   />
                   <span>Saved only ({favoriteIds.length})</span>
+                </button>
+              )}
+
+              {onSaveCurrentSearch && (
+                <button
+                  type="button"
+                  onClick={onSaveCurrentSearch}
+                  className="inline-flex items-center gap-1 px-3 py-2 min-h-[40px] rounded-lg border border-light-outline-variant bg-light-surface text-light-on-surface font-label text-[12px] font-semibold hover:bg-light-surface-container-low whitespace-nowrap cursor-pointer"
+                >
+                  <Bookmark className="w-3.5 h-3.5 text-light-primary shrink-0" aria-hidden="true" />
+                  <span>Save search</span>
                 </button>
               )}
 

@@ -3,8 +3,20 @@ import type {
   ReviewRecord,
   TradeInResult,
   UserAccount,
+  UserProfileSettings,
   YardLocation,
 } from '../types/fleet';
+
+export const DEFAULT_USER_PROFILE_SETTINGS: UserProfileSettings = {
+  preferredYard: 'Lusaka',
+  preferredProvince: 'Lusaka',
+  priceDropEmails: true,
+  testDriveSms: true,
+  newArrivalsNewsletter: false,
+  monthlyBudgetZmw: 18000,
+  downPaymentPct: 25,
+  loanTermMonths: 48,
+};
 
 export const DEFAULT_FEATURE_SETTINGS: FeatureSettings = {
   currencySwitcher: true,
