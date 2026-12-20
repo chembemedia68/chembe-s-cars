@@ -8,6 +8,7 @@ import {
   FileCheck2,
   Mail,
   MapPin,
+  MessageCircle,
   Phone,
   ShieldCheck,
 } from 'lucide-react';
@@ -309,9 +310,18 @@ export function InfoSections({
                   </p>
                   <a
                     href="tel:+260767486515"
-                    className="font-mono text-[15px] font-semibold text-light-on-surface-variant hover:text-light-primary tabular-nums"
+                    className="font-mono text-[15px] font-semibold text-light-on-surface-variant hover:text-light-primary tabular-nums block"
                   >
                     +260 767486515
+                  </a>
+                  <a
+                    href="https://wa.me/260767486515?text=Hello%20Chembe%27s%20Cars%2C%20I%20would%20like%20assistance%20finding%20a%20vehicle."
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-2 inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-lg bg-[#25D366] text-[#0b2a14] font-label text-[13px] font-semibold hover:brightness-95 transition-all"
+                  >
+                    <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Chat on WhatsApp</span>
                   </a>
                 </div>
               </div>

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import {
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   FileCheck2,
   Fuel,
@@ -9,6 +11,7 @@ import {
   Heart,
   Link2,
   MapPin,
+  MessageCircle,
   Scale,
   Settings2,
   Users,
@@ -59,12 +62,27 @@ export function VehicleDetailModal({
   onNotify,
 }: VehicleDetailModalProps) {
   const [activeTab, setActiveTab] = useState<'overview' | 'finance'>('overview');
+  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
 
   useEffect(() => {
     setActiveTab('overview');
+    setActivePhotoIndex(0);
   }, [vehicle?.id, showFinance]);
 
   if (!vehicle) return null;
+
+  const photos = [
+    ...(vehicle.image ? [vehicle.image] : []),
+    ...(vehicle.galleryImages ?? []).filter((p) => p && p !== vehicle.image),
+  ];
+  const currentPhoto = photos[activePhotoIndex] ?? vehicle.image;
+  const whatsappUrl = `https://wa.me/260767486515?text=${encodeURIComponent(
+    `Hello Chembe's Cars, I'm interested in the ${vehicle.title} (${vehicle.id}) listed at ${formatMoney(
+      vehicle.priceZmw,
+      currency,
+      exchangeRate
+    )} in ${vehicle.yard}. Is it still available?`
+  )}`;
 
   const isReserved = status === 'Reserved';
   const isConfirmed = status === 'Confirmed';
@@ -140,51 +158,108 @@ export function VehicleDetailModal({
         className="w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-2xl flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="relative aspect-video w-full bg-light-surface-container-low shrink-0">
-          <SafeImage
-            src={vehicle.image}
-            alt={vehicle.title}
-            fallbackLabel={vehicle.title}
-            className="w-full h-full object-cover"
-          />
+        <div className="shrink-0 flex flex-col">
+          <div className="relative aspect-video w-full bg-light-surface-container-low">
+            <SafeImage
+              src={currentPhoto}
+              alt={`${vehicle.title} photo ${activePhotoIndex + 1}`}
+              fallbackLabel={vehicle.title}
+              className="w-full h-full object-cover"
+              loading="eager"
+            />
 
-          <div className="absolute top-3 right-3 flex items-center gap-2">
-            {showFavorites && (
-              <button
-                type="button"
-                aria-pressed={isFavorite}
-                aria-label={isFavorite ? 'Remove from saved' : 'Save vehicle'}
-                onClick={() => onToggleFavorite(vehicle)}
-                className={`inline-flex items-center justify-center w-10 h-10 rounded-full border cursor-pointer transition-colors ${
-                  isFavorite
-                    ? 'bg-light-error text-white border-light-error'
-                    : 'bg-light-surface-container-lowest/95 border-light-outline-variant text-light-on-surface hover:text-light-error'
-                }`}
-              >
-                <Heart className={`w-5 h-5 ${isFavorite ? 'fill-current' : ''}`} aria-hidden="true" />
-              </button>
+            {photos.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  aria-label="Previous photo"
+                  onClick={() =>
+                    setActivePhotoIndex((prev) => (prev - 1 + photos.length) % photos.length)
+                  }
+                  className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-light-surface-container-lowest/90 border border-light-outline-variant text-light-on-surface inline-flex items-center justify-center hover:bg-light-surface-container-lowest cursor-pointer shadow-sm"
+                >
+                  <ChevronLeft className="w-5 h-5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next photo"
+                  onClick={() => setActivePhotoIndex((prev) => (prev + 1) % photos.length)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-light-surface-container-lowest/90 border border-light-outline-variant text-light-on-surface inline-flex items-center justify-center hover:bg-light-surface-container-lowest cursor-pointer shadow-sm"
+                >
+                  <ChevronRight className="w-5 h-5" aria-hidden="true" />
+                </button>
+                <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-light-scrim/70 text-white font-mono text-[11px] font-medium tabular-nums">
+                  {activePhotoIndex + 1} / {photos.length}
+                </span>
+              </>
             )}
 
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close vehicle details"
-              className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-lowest/95 border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
-            >
-              <X className="w-5 h-5" aria-hidden="true" />
-            </button>
+            <div className="absolute top-3 right-3 flex items-center gap-2">
+              {showFavorites && (
+                <button
+                  type="button"
+                  aria-pressed={isFavorite}
+                  aria-label={isFavorite ? 'Remove from saved' : 'Save vehicle'}
+                  onClick={() => onToggleFavorite(vehicle)}
+                  className={`inline-flex items-center justify-center w-10 h-10 rounded-full border cursor-pointer transition-colors ${
+                    isFavorite
+                      ? 'bg-light-error text-white border-light-error'
+                      : 'bg-light-surface-container-lowest/95 border-light-outline-variant text-light-on-surface hover:text-light-error'
+                  }`}
+                >
+                  <Heart
+                    className={`w-5 h-5 ${isFavorite ? 'fill-current' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close vehicle details"
+                className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-lowest/95 border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="absolute bottom-3 left-3 flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full ${statusBadgeClass} font-label text-[12px] font-semibold`}
+              >
+                {status} · {vehicle.yard} Yard
+              </span>
+              <span className="px-2.5 py-1 rounded-full bg-light-surface-container-lowest/95 text-light-on-surface font-mono text-[12px] font-medium tabular-nums">
+                {vehicle.id}
+              </span>
+            </div>
           </div>
 
-          <div className="absolute bottom-3 left-3 flex flex-wrap items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full ${statusBadgeClass} font-label text-[12px] font-semibold`}
-            >
-              {status} · {vehicle.yard} Yard
-            </span>
-            <span className="px-2.5 py-1 rounded-full bg-light-surface-container-lowest/95 text-light-on-surface font-mono text-[12px] font-medium tabular-nums">
-              {vehicle.id}
-            </span>
-          </div>
+          {photos.length > 1 && (
+            <div className="px-4 sm:px-7 pt-3 flex items-center gap-2 overflow-x-auto snap-x snap-mandatory">
+              {photos.map((photo, idx) => (
+                <button
+                  key={`${photo}-${idx}`}
+                  type="button"
+                  onClick={() => setActivePhotoIndex(idx)}
+                  aria-label={`View photo ${idx + 1}`}
+                  className={`snap-start w-20 h-12 rounded-lg overflow-hidden border-2 shrink-0 cursor-pointer transition-opacity ${
+                    idx === activePhotoIndex
+                      ? 'border-light-primary opacity-100'
+                      : 'border-transparent opacity-65 hover:opacity-100'
+                  }`}
+                >
+                  <SafeImage
+                    src={photo}
+                    alt={`${vehicle.shortTitle} thumbnail ${idx + 1}`}
+                    fallbackLabel={`${idx + 1}`}
+                    className="w-full h-full object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="p-5 sm:p-7 flex flex-col gap-5">
@@ -398,10 +473,20 @@ export function VehicleDetailModal({
                 onClose();
                 onRequestTestDrive(vehicle);
               }}
-              className="min-h-[46px] px-5 py-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-[14px] font-semibold hover:bg-light-surface-container-low transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[46px] px-4 py-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-[14px] font-semibold hover:bg-light-surface-container-low transition-colors cursor-pointer whitespace-nowrap"
             >
               Book Test Drive
             </button>
+
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[46px] px-4 py-2.5 rounded-lg bg-[#25D366] text-[#0b2a14] font-label text-[14px] font-semibold hover:brightness-95 transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+            >
+              <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>WhatsApp</span>
+            </a>
           </div>
         </div>
       </div>

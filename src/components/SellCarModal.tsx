@@ -1,27 +1,33 @@
-import { useState } from 'react';
-import { CarFront, Trash2, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { CarFront, ImagePlus, Trash2, X } from 'lucide-react';
 import { YARD_ADDRESS_MAP } from '../data/marketplaceData';
+import { deleteAppFile, isStoragePath, uploadMultipleAppFiles } from '../lib/supabaseStorage';
 import { formatMoney } from '../utils/currency';
-import type { CurrencyCode, Vehicle, YardLocation } from '../types/fleet';
+import type { CurrencyCode, PublicUser, Vehicle, YardLocation } from '../types/fleet';
+import { SafeImage } from './SafeImage';
 
 interface SellCarModalProps {
   open: boolean;
   currency: CurrencyCode;
   exchangeRate?: number;
+  currentUser: PublicUser | null;
   userListings: Vehicle[];
   onClose: () => void;
   onAddListing: (listing: Vehicle) => void;
   onDeleteListing: (id: string) => void;
+  onPromptSignIn: () => void;
 }
 
 export function SellCarModal({
   open,
   currency,
   exchangeRate,
+  currentUser,
   userListings,
   onClose,
   onAddListing,
   onDeleteListing,
+  onPromptSignIn,
 }: SellCarModalProps) {
   const [make, setMake] = useState('');
   const [model, setModel] = useState('');
@@ -33,8 +39,63 @@ export function SellCarModal({
   const [fuel, setFuel] = useState('Turbo Diesel');
   const [sellerPhone, setSellerPhone] = useState('');
   const [description, setDescription] = useState('');
+  const [photoPaths, setPhotoPaths] = useState<string[]>([]);
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [draftId, setDraftId] = useState(
+    () => `USR-${String(200 + Math.floor(Math.random() * 799))}`
+  );
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!open) return null;
+
+  const handleUploadPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    if (!currentUser) {
+      setUploadError('Please sign in first to upload vehicle photos.');
+      return;
+    }
+
+    const remaining = Math.max(0, 6 - photoPaths.length);
+    if (remaining === 0) {
+      setUploadError('You can attach up to 6 photos per listing.');
+      return;
+    }
+
+    setUploadError(null);
+    setUploadingPhotos(true);
+    try {
+      const { paths, errors } = await uploadMultipleAppFiles({
+        files,
+        featureName: 'vehicles',
+        itemId: draftId,
+        maxCount: remaining,
+      });
+      if (errors.length > 0) setUploadError(errors[0]);
+      if (paths.length > 0) {
+        setPhotoPaths((prev) => [...prev, ...paths]);
+      }
+    } catch {
+      setUploadError('Could not upload photos right now. Please try again.');
+    } finally {
+      setUploadingPhotos(false);
+    }
+  };
+
+  const handleRemovePhoto = async (path: string) => {
+    setUploadingPhotos(true);
+    try {
+      if (isStoragePath(path)) {
+        await deleteAppFile(path);
+      }
+      setPhotoPaths((prev) => prev.filter((item) => item !== path));
+    } finally {
+      setUploadingPhotos(false);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,11 +103,12 @@ export function SellCarModal({
     const cleanModel = model.trim();
     if (!cleanMake || !cleanModel || priceZmw <= 0) return;
 
-    const id = `USR-${String(200 + Math.floor(Math.random() * 799))}`;
     const title = `${year} ${cleanMake} ${cleanModel}`;
+    const coverImage = photoPaths[0] ?? '';
+    const extraGallery = photoPaths.slice(1);
 
     const newListing: Vehicle = {
-      id,
+      id: draftId,
       title,
       shortTitle: title,
       year,
@@ -65,7 +127,8 @@ export function SellCarModal({
       engine: fuel === 'Petrol Hybrid' ? 'Hybrid Powertrain' : 'Turbo Charged',
       color: 'Seller Submitted',
       seats: 5,
-      image: '', // Triggers clean branded SVG fallback in SafeImage
+      image: coverImage,
+      galleryImages: extraGallery,
       description:
         description.trim() ||
         'Seller-submitted vehicle listing queued for 140-point yard inspection and RTSA verification.',
@@ -83,6 +146,9 @@ export function SellCarModal({
     setModel('');
     setDescription('');
     setSellerPhone('');
+    setPhotoPaths([]);
+    setUploadError(null);
+    setDraftId(`USR-${String(200 + Math.floor(Math.random() * 799))}`);
   };
 
   return (
@@ -108,7 +174,7 @@ export function SellCarModal({
                 Sell Your Car
               </h2>
               <p className="font-body text-[12px] text-light-on-surface-variant">
-                Publish a seller listing directly to the local fleet preview
+                Publish a seller listing with photos directly to the live fleet
               </p>
             </div>
           </div>
@@ -235,6 +301,91 @@ export function SellCarModal({
             </select>
           </label>
 
+          {/* Vehicle Photos Uploader */}
+          <div className="sm:col-span-2 flex flex-col gap-2 rounded-xl border border-dashed border-light-outline-variant bg-light-surface p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ImagePlus className="w-4 h-4 text-light-primary shrink-0" aria-hidden="true" />
+                <div>
+                  <p className="font-label text-[12px] font-semibold text-light-on-surface">
+                    Vehicle photos ({photoPaths.length}/6)
+                  </p>
+                  <p className="font-body text-[11px] text-light-on-surface-variant">
+                    First photo is used as the cover. JPG, PNG, or WebP up to 10 MB each.
+                  </p>
+                </div>
+              </div>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={handleUploadPhotos}
+                className="hidden"
+              />
+
+              {currentUser ? (
+                <button
+                  type="button"
+                  disabled={uploadingPhotos || photoPaths.length >= 6}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low font-label text-[12px] font-semibold cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  <ImagePlus className="w-3.5 h-3.5 text-light-primary" aria-hidden="true" />
+                  <span>{uploadingPhotos ? 'Uploading...' : 'Add Photos'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onPromptSignIn();
+                  }}
+                  className="px-3 py-2 min-h-[38px] rounded-lg bg-light-secondary-container text-light-on-secondary-container font-label text-[12px] font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  Sign in to upload photos
+                </button>
+              )}
+            </div>
+
+            {photoPaths.length > 0 && (
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-1">
+                {photoPaths.map((path, index) => (
+                  <div
+                    key={path}
+                    className="relative rounded-lg overflow-hidden border border-light-outline-variant bg-light-surface-container-low aspect-video"
+                  >
+                    <SafeImage
+                      src={path}
+                      alt={`Uploaded car photo ${index + 1}`}
+                      fallbackLabel={`Photo ${index + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                    {index === 0 && (
+                      <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-light-primary text-light-on-primary font-label text-[9px] font-semibold">
+                        Cover
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={uploadingPhotos}
+                      onClick={() => handleRemovePhoto(path)}
+                      aria-label={`Remove photo ${index + 1}`}
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-light-scrim/75 text-white inline-flex items-center justify-center hover:bg-light-error cursor-pointer"
+                    >
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {uploadError && (
+              <p className="font-label text-[12px] font-semibold text-light-error">{uploadError}</p>
+            )}
+          </div>
+
           <label className="sm:col-span-2 flex flex-col gap-1.5">
             <span className="font-label text-[12px] font-semibold text-light-on-surface">
               Seller phone (+260)
@@ -264,9 +415,10 @@ export function SellCarModal({
           <div className="sm:col-span-2 pt-1">
             <button
               type="submit"
-              className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label text-[14px] font-semibold hover:bg-light-primary-container transition-colors cursor-pointer"
+              disabled={uploadingPhotos}
+              className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label text-[14px] font-semibold hover:bg-light-primary-container transition-colors cursor-pointer disabled:opacity-60"
             >
-              Publish Listing to Fleet
+              {uploadingPhotos ? 'Uploading photos...' : 'Publish Listing to Fleet'}
             </button>
           </div>
         </form>
@@ -282,13 +434,23 @@ export function SellCarModal({
                   key={item.id}
                   className="rounded-lg bg-light-surface border border-light-outline-variant px-3.5 py-2.5 flex items-center justify-between gap-3"
                 >
-                  <div className="min-w-0">
-                    <p className="font-title text-[14px] font-semibold text-light-on-surface truncate">
-                      {item.title}
-                    </p>
-                    <p className="font-mono text-[12px] text-light-primary tabular-nums">
-                      {formatMoney(item.priceZmw, currency, exchangeRate)} · {item.yard}
-                    </p>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-14 h-10 rounded-md overflow-hidden bg-light-surface-container-low shrink-0">
+                      <SafeImage
+                        src={item.image}
+                        alt={item.title}
+                        fallbackLabel={item.id}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-title text-[14px] font-semibold text-light-on-surface truncate">
+                        {item.title}
+                      </p>
+                      <p className="font-mono text-[12px] text-light-primary tabular-nums">
+                        {formatMoney(item.priceZmw, currency, exchangeRate)} · {item.yard}
+                      </p>
+                    </div>
                   </div>
                   <button
                     type="button"

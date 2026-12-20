@@ -117,17 +117,58 @@ export async function getSignedFileUrl(pathOrUrl: string | null | undefined): Pr
     .from(STORAGE_BUCKET)
     .createSignedUrl(trimmed, SIGNED_URL_TTL_SECONDS);
 
-  if (error || !data?.signedUrl) {
-    console.warn('[Supabase Storage] Could not create signed URL:', error?.message);
-    return null;
+  if (!error && data?.signedUrl) {
+    signedUrlCache.set(trimmed, {
+      url: data.signedUrl,
+      expiresAt: Date.now() + SIGNED_URL_TTL_SECONDS * 1000,
+    });
+    return data.signedUrl;
   }
 
-  signedUrlCache.set(trimmed, {
-    url: data.signedUrl,
-    expiresAt: Date.now() + SIGNED_URL_TTL_SECONDS * 1000,
-  });
+  // Fallback for regular/logged-out shoppers viewing public vehicle photos
+  const parts = trimmed.split('/');
+  if (parts[1] === 'vehicles') {
+    const { data: publicData } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(trimmed);
+    if (publicData?.publicUrl) {
+      signedUrlCache.set(trimmed, {
+        url: publicData.publicUrl,
+        expiresAt: Date.now() + SIGNED_URL_TTL_SECONDS * 1000,
+      });
+      return publicData.publicUrl;
+    }
+  }
 
-  return data.signedUrl;
+  if (error) {
+    console.warn('[Supabase Storage] Could not create signed URL:', error.message);
+  }
+  return null;
+}
+
+/**
+ * Upload multiple image files in sequence to app-files under
+ *   ${auth.uid()}/${featureName}/${itemId}/${uuid}.${extension}
+ */
+export async function uploadMultipleAppFiles(params: {
+  files: File[];
+  featureName: string;
+  itemId: string;
+  maxCount?: number;
+}): Promise<{ paths: string[]; errors: string[] }> {
+  const { files, featureName, itemId, maxCount = 8 } = params;
+  const selected = files.slice(0, maxCount);
+  const paths: string[] = [];
+  const errors: string[] = [];
+
+  for (const file of selected) {
+    const result = await uploadAppFile({ file, featureName, itemId });
+    if ('error' in result) {
+      errors.push(`${file.name}: ${result.error}`);
+    } else {
+      paths.push(result.path);
+    }
+  }
+
+  return { paths, errors };
 }
 
 /**

@@ -8,6 +8,8 @@ interface SafeImageProps {
   className?: string;
   fallbackLabel?: string;
   variant?: 'photo' | 'logo';
+  loading?: 'lazy' | 'eager';
+  decoding?: 'async' | 'sync' | 'auto';
 }
 
 function isSafeRenderUrl(url: string): boolean {
@@ -27,6 +29,8 @@ export function SafeImage({
   className = '',
   fallbackLabel,
   variant = 'photo',
+  loading = 'lazy',
+  decoding = 'async',
 }: SafeImageProps) {
   const [failed, setFailed] = useState(false);
   const [resolvedSrc, setResolvedSrc] = useState<string>(() =>
@@ -94,6 +98,8 @@ export function SafeImage({
     <img
       src={resolvedSrc}
       alt={alt}
+      loading={loading}
+      decoding={decoding}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={className}

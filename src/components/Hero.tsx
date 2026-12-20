@@ -19,6 +19,8 @@ export function Hero({ isSignedIn, onOpenSignup }: HeroProps) {
               alt="Chembe's Cars Lusaka sunlit showroom featuring a deep blue SUV"
               fallbackLabel="Lusaka Flagship Showroom · Great East Road"
               className="w-full h-full object-cover"
+              loading="eager"
+              decoding="sync"
             />
           </div>
         </div>

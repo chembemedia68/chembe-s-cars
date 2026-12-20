@@ -3,16 +3,23 @@ import type { ProvinceDeliveryInfo } from '../data/marketplaceData';
 import type {
   CurrencyCode,
   FeatureSettings,
+  FuelFilter,
   InquiryRecord,
   InquiryStatus,
+  PriceAlert,
   ReservationOrder,
   ReviewRecord,
+  SavedSearch,
+  SortOption,
   TestDriveBooking,
   TestDriveStatus,
   UserAccount,
+  UserProfileSettings,
   UserRole,
   UserStatus,
   Vehicle,
+  VehicleCategory,
+  VehicleNote,
   VehicleStatus,
   YardLocation,
 } from '../types/fleet';
@@ -26,6 +33,14 @@ export interface SupabaseStorePayload {
   reservations: ReservationOrder[] | null;
   testDrives: TestDriveBooking[] | null;
   inquiries: InquiryRecord[] | null;
+  savedSearches: SavedSearch[] | null;
+  priceAlerts: PriceAlert[] | null;
+  vehicleNotes: VehicleNote[] | null;
+  ownProfileExtra: {
+    city?: string;
+    avatarPath?: string;
+    preferredYard?: Exclude<YardLocation, 'all'>;
+  } | null;
   preferences: {
     favoriteIds: string[];
     recentIds: string[];
@@ -33,6 +48,7 @@ export interface SupabaseStorePayload {
     reservedIds: string[];
     currency: CurrencyCode;
     tradeInCreditZmw: number;
+    userSettings?: Partial<UserProfileSettings>;
   } | null;
   reservedVehicleIdsFromDb: string[] | null;
   confirmedVehicleIdsFromDb: string[] | null;
@@ -135,6 +151,9 @@ function mapVehicleFromRow(row: Record<string, unknown>): Vehicle & { _status?: 
       ? row.inspection_highlights.map(String)
       : [],
     documents: Array.isArray(row.documents) ? row.documents.map(String) : [],
+    galleryImages: Array.isArray(row.gallery_images)
+      ? row.gallery_images.map(String).filter(Boolean)
+      : [],
     isUserListing: Boolean(row.is_user_listing),
     sellerPhone: row.seller_phone ? String(row.seller_phone) : undefined,
     _status: status,
@@ -170,6 +189,7 @@ function mapVehicleToRow(
     description: vehicle.description,
     inspection_highlights: vehicle.inspectionHighlights ?? [],
     documents: vehicle.documents ?? [],
+    gallery_images: vehicle.galleryImages ?? [],
     is_user_listing: Boolean(vehicle.isUserListing),
     seller_phone: vehicle.sellerPhone ?? null,
     ...(options?.status ? { status: options.status } : {}),
@@ -224,6 +244,22 @@ function mapReservationFromRow(row: Record<string, unknown>): ReservationOrder {
     customerEmail: String(row.customer_email ?? ''),
     createdAt: row.created_at ? String(row.created_at) : new Date().toISOString(),
     holdUntil: String(row.hold_until ?? ''),
+    depositMethod:
+      row.deposit_method === 'airtel' ||
+      row.deposit_method === 'mtn' ||
+      row.deposit_method === 'zamtel'
+        ? row.deposit_method
+        : 'none',
+    depositPhone: row.deposit_phone ? String(row.deposit_phone) : undefined,
+    depositReference: row.deposit_reference ? String(row.deposit_reference) : undefined,
+    depositAmountZmw:
+      row.deposit_amount_zmw !== null && row.deposit_amount_zmw !== undefined
+        ? Number(row.deposit_amount_zmw)
+        : undefined,
+    depositStatus:
+      row.deposit_status === 'pending' || row.deposit_status === 'confirmed'
+        ? row.deposit_status
+        : 'none',
   };
 }
 
@@ -318,27 +354,63 @@ export async function loadSupabaseStoreData(): Promise<SupabaseStorePayload> {
   let reservations: ReservationOrder[] | null = null;
   let testDrives: TestDriveBooking[] | null = null;
   let inquiries: InquiryRecord[] | null = null;
+  let savedSearches: SavedSearch[] | null = null;
+  let priceAlerts: PriceAlert[] | null = null;
+  let vehicleNotes: VehicleNote[] | null = null;
+  let ownProfileExtra: SupabaseStorePayload['ownProfileExtra'] = null;
   let preferences: SupabaseStorePayload['preferences'] = null;
 
   if (userId) {
-    const [profilesRes, reservationsRes, testDrivesRes, inquiriesRes, prefsRes] =
-      await Promise.all([
-        supabase.from('profiles').select('*').order('created_at', { ascending: false }),
-        supabase.from('reservations').select('*').order('created_at', { ascending: false }),
-        supabase.from('test_drives').select('*').order('created_at', { ascending: false }),
-        supabase.from('inquiries').select('*').order('created_at', { ascending: false }),
-        supabase.from('user_preferences').select('*').eq('user_id', userId).maybeSingle(),
-      ]);
+    const [
+      profilesRes,
+      reservationsRes,
+      testDrivesRes,
+      inquiriesRes,
+      prefsRes,
+      searchesRes,
+      alertsRes,
+      notesRes,
+    ] = await Promise.all([
+      supabase.from('profiles').select('*').order('created_at', { ascending: false }),
+      supabase.from('reservations').select('*').order('created_at', { ascending: false }),
+      supabase.from('test_drives').select('*').order('created_at', { ascending: false }),
+      supabase.from('inquiries').select('*').order('created_at', { ascending: false }),
+      supabase.from('user_preferences').select('*').eq('user_id', userId).maybeSingle(),
+      supabase.from('saved_searches').select('*').order('created_at', { ascending: false }),
+      supabase.from('price_alerts').select('*').order('created_at', { ascending: false }),
+      supabase.from('vehicle_notes').select('*').order('updated_at', { ascending: false }),
+    ]);
 
     if (handleDbError('load profiles', profilesRes.error)) tablesReady = false;
     if (handleDbError('load reservations', reservationsRes.error)) tablesReady = false;
     if (handleDbError('load test_drives', testDrivesRes.error)) tablesReady = false;
     if (handleDbError('load inquiries', inquiriesRes.error)) tablesReady = false;
     if (handleDbError('load user_preferences', prefsRes.error)) tablesReady = false;
+    handleDbError('load saved_searches', searchesRes.error);
+    handleDbError('load price_alerts', alertsRes.error);
+    handleDbError('load vehicle_notes', notesRes.error);
 
     profiles = profilesRes.error
       ? null
       : (profilesRes.data ?? []).map((r) => mapProfileFromRow(r as Record<string, unknown>));
+
+    if (!profilesRes.error && profilesRes.data) {
+      const ownRow = (profilesRes.data as Array<Record<string, unknown>>).find(
+        (r) => String(r.user_id ?? '') === userId
+      );
+      if (ownRow) {
+        const yardRaw = ownRow.preferred_yard;
+        ownProfileExtra = {
+          city: ownRow.city ? String(ownRow.city) : undefined,
+          avatarPath: ownRow.avatar_path ? String(ownRow.avatar_path) : undefined,
+          preferredYard:
+            yardRaw === 'Lusaka' || yardRaw === 'Kitwe' || yardRaw === 'Ndola'
+              ? yardRaw
+              : undefined,
+        };
+      }
+    }
+
     reservations = reservationsRes.error
       ? null
       : (reservationsRes.data ?? []).map((r) => mapReservationFromRow(r as Record<string, unknown>));
@@ -349,8 +421,50 @@ export async function loadSupabaseStoreData(): Promise<SupabaseStorePayload> {
       ? null
       : (inquiriesRes.data ?? []).map((r) => mapInquiryFromRow(r as Record<string, unknown>));
 
+    if (!searchesRes.error && searchesRes.data) {
+      savedSearches = (searchesRes.data as Array<Record<string, unknown>>).map((r) => ({
+        id: String(r.id),
+        label: String(r.label ?? ''),
+        query: String(r.query ?? ''),
+        category: (r.category === 'Pickup 4x4' || r.category === 'SUV'
+          ? r.category
+          : 'all') as VehicleCategory,
+        yard: (r.yard === 'Lusaka' || r.yard === 'Kitwe' || r.yard === 'Ndola'
+          ? r.yard
+          : 'all') as YardLocation,
+        fuel: (r.fuel === 'Diesel' || r.fuel === 'Hybrid' ? r.fuel : 'all') as FuelFilter,
+        maxPriceZmw: Number(r.max_price_zmw ?? 2000000),
+        sortBy: (r.sort_by === 'price-asc' ||
+        r.sort_by === 'price-desc' ||
+        r.sort_by === 'mileage-asc' ||
+        r.sort_by === 'year-desc'
+          ? r.sort_by
+          : 'featured') as SortOption,
+        createdAt: r.created_at ? String(r.created_at) : new Date().toISOString(),
+      }));
+    }
+
+    if (!alertsRes.error && alertsRes.data) {
+      priceAlerts = (alertsRes.data as Array<Record<string, unknown>>).map((r) => ({
+        id: String(r.id),
+        vehicleId: String(r.vehicle_id),
+        vehicleTitle: String(r.vehicle_title ?? ''),
+        targetPriceZmw: Number(r.target_price_zmw ?? 0),
+        createdAt: r.created_at ? String(r.created_at) : new Date().toISOString(),
+      }));
+    }
+
+    if (!notesRes.error && notesRes.data) {
+      vehicleNotes = (notesRes.data as Array<Record<string, unknown>>).map((r) => ({
+        vehicleId: String(r.vehicle_id),
+        text: String(r.text ?? ''),
+        updatedAt: r.updated_at ? String(r.updated_at) : new Date().toISOString(),
+      }));
+    }
+
     if (!prefsRes.error && prefsRes.data) {
       const p = prefsRes.data as Record<string, unknown>;
+      const yardRaw = p.preferred_yard;
       preferences = {
         favoriteIds: Array.isArray(p.favorite_ids) ? p.favorite_ids.map(String) : [],
         recentIds: Array.isArray(p.recent_ids) ? p.recent_ids.map(String) : [],
@@ -358,6 +472,28 @@ export async function loadSupabaseStoreData(): Promise<SupabaseStorePayload> {
         reservedIds: Array.isArray(p.reserved_ids) ? p.reserved_ids.map(String) : [],
         currency: p.currency === 'USD' ? 'USD' : 'ZMW',
         tradeInCreditZmw: Number(p.trade_in_credit_zmw ?? 0),
+        userSettings: {
+          ...(yardRaw === 'Lusaka' || yardRaw === 'Kitwe' || yardRaw === 'Ndola'
+            ? { preferredYard: yardRaw }
+            : {}),
+          ...(p.preferred_province ? { preferredProvince: String(p.preferred_province) } : {}),
+          ...(typeof p.price_drop_emails === 'boolean'
+            ? { priceDropEmails: p.price_drop_emails }
+            : {}),
+          ...(typeof p.test_drive_sms === 'boolean' ? { testDriveSms: p.test_drive_sms } : {}),
+          ...(typeof p.new_arrivals_newsletter === 'boolean'
+            ? { newArrivalsNewsletter: p.new_arrivals_newsletter }
+            : {}),
+          ...(Number(p.monthly_budget_zmw) >= 1000
+            ? { monthlyBudgetZmw: Number(p.monthly_budget_zmw) }
+            : {}),
+          ...(typeof p.down_payment_pct === 'number'
+            ? { downPaymentPct: p.down_payment_pct }
+            : {}),
+          ...(typeof p.loan_term_months === 'number'
+            ? { loanTermMonths: p.loan_term_months }
+            : {}),
+        },
       };
     }
   }
@@ -378,6 +514,10 @@ export async function loadSupabaseStoreData(): Promise<SupabaseStorePayload> {
     reservations,
     testDrives,
     inquiries,
+    savedSearches,
+    priceAlerts,
+    vehicleNotes,
+    ownProfileExtra,
     preferences,
     reservedVehicleIdsFromDb: reservedFromDb,
     confirmedVehicleIdsFromDb: confirmedFromDb,
@@ -542,18 +682,22 @@ export async function touchLastLoginDb(email: string): Promise<void> {
 }
 
 export async function updateOwnProfileDb(fields: {
-  name: string;
+  name?: string;
   phone?: string;
+  city?: string;
+  avatarPath?: string | null;
+  preferredYard?: Exclude<YardLocation, 'all'>;
 }): Promise<string | null> {
   const authUserId = await getActiveAuthUserId();
   if (!authUserId) return null;
-  const { error } = await supabase
-    .from('profiles')
-    .update({
-      name: fields.name.trim(),
-      phone: fields.phone?.trim() || null,
-    })
-    .eq('user_id', authUserId);
+  const patch: Record<string, unknown> = {};
+  if (fields.name !== undefined) patch.name = fields.name.trim();
+  if (fields.phone !== undefined) patch.phone = fields.phone.trim() || null;
+  if (fields.city !== undefined) patch.city = fields.city.trim() || null;
+  if (fields.avatarPath !== undefined) patch.avatar_path = fields.avatarPath || null;
+  if (fields.preferredYard !== undefined) patch.preferred_yard = fields.preferredYard;
+
+  const { error } = await supabase.from('profiles').update(patch).eq('user_id', authUserId);
   if (error) {
     handleDbError('update own profile', error);
     return error.message;
@@ -580,6 +724,14 @@ export async function createReservationDb(order: ReservationOrder): Promise<bool
     customer_name: order.customerName,
     customer_email: order.customerEmail,
     hold_until: order.holdUntil,
+    deposit_method: order.depositMethod ?? 'none',
+    deposit_phone: order.depositPhone ?? null,
+    deposit_reference: order.depositReference ?? null,
+    deposit_amount_zmw:
+      order.depositAmountZmw && order.depositAmountZmw > 0
+        ? Math.round(order.depositAmountZmw)
+        : null,
+    deposit_status: order.depositStatus ?? 'none',
   });
   if (error) {
     handleDbError('create reservation', error);
@@ -776,6 +928,7 @@ export async function upsertUserPreferencesDb(prefs: {
   reservedIds: string[];
   currency: CurrencyCode;
   tradeInCreditZmw: number;
+  userSettings?: UserProfileSettings;
 }): Promise<boolean> {
   const userId = await getActiveAuthUserId();
   if (!userId) return false;
@@ -788,6 +941,18 @@ export async function upsertUserPreferencesDb(prefs: {
       reserved_ids: prefs.reservedIds,
       currency: prefs.currency,
       trade_in_credit_zmw: Math.max(0, Math.round(prefs.tradeInCreditZmw)),
+      ...(prefs.userSettings
+        ? {
+            preferred_yard: prefs.userSettings.preferredYard,
+            preferred_province: prefs.userSettings.preferredProvince,
+            price_drop_emails: prefs.userSettings.priceDropEmails,
+            test_drive_sms: prefs.userSettings.testDriveSms,
+            new_arrivals_newsletter: prefs.userSettings.newArrivalsNewsletter,
+            monthly_budget_zmw: Math.max(1000, Math.round(prefs.userSettings.monthlyBudgetZmw)),
+            down_payment_pct: Math.max(0, Math.min(80, Math.round(prefs.userSettings.downPaymentPct))),
+            loan_term_months: Math.max(12, Math.min(72, Math.round(prefs.userSettings.loanTermMonths))),
+          }
+        : {}),
     },
     { onConflict: 'user_id' }
   );
@@ -796,4 +961,116 @@ export async function upsertUserPreferencesDb(prefs: {
     return false;
   }
   return true;
+}
+
+// -----------------------------------------------------------------------------
+// Saved Searches, Price Alerts, Vehicle Notes (auth.uid())
+// -----------------------------------------------------------------------------
+export async function createSavedSearchDb(search: SavedSearch): Promise<boolean> {
+  const userId = await getActiveAuthUserId();
+  if (!userId) return false;
+  const { error } = await supabase.from('saved_searches').insert({
+    id: search.id,
+    user_id: userId,
+    label: search.label,
+    query: search.query,
+    category: search.category,
+    yard: search.yard,
+    fuel: search.fuel,
+    max_price_zmw: search.maxPriceZmw,
+    sort_by: search.sortBy,
+  });
+  if (error) {
+    handleDbError('create saved_search', error);
+    return false;
+  }
+  return true;
+}
+
+export async function deleteSavedSearchDb(id: string): Promise<boolean> {
+  const userId = await getActiveAuthUserId();
+  if (!userId) return false;
+  const { error } = await supabase.from('saved_searches').delete().eq('id', id);
+  if (error) {
+    handleDbError('delete saved_search', error);
+    return false;
+  }
+  return true;
+}
+
+export async function upsertPriceAlertDb(alert: PriceAlert): Promise<boolean> {
+  const userId = await getActiveAuthUserId();
+  if (!userId) return false;
+  const { error } = await supabase.from('price_alerts').upsert(
+    {
+      id: alert.id,
+      user_id: userId,
+      vehicle_id: alert.vehicleId,
+      vehicle_title: alert.vehicleTitle,
+      target_price_zmw: Math.max(1, Math.round(alert.targetPriceZmw)),
+    },
+    { onConflict: 'user_id,vehicle_id' }
+  );
+  if (error) {
+    handleDbError('upsert price_alert', error);
+    return false;
+  }
+  return true;
+}
+
+export async function deletePriceAlertDb(id: string): Promise<boolean> {
+  const userId = await getActiveAuthUserId();
+  if (!userId) return false;
+  const { error } = await supabase.from('price_alerts').delete().eq('id', id);
+  if (error) {
+    handleDbError('delete price_alert', error);
+    return false;
+  }
+  return true;
+}
+
+export async function upsertVehicleNoteDb(vehicleId: string, text: string): Promise<boolean> {
+  const userId = await getActiveAuthUserId();
+  if (!userId) return false;
+  if (!text.trim()) {
+    const { error } = await supabase
+      .from('vehicle_notes')
+      .delete()
+      .eq('user_id', userId)
+      .eq('vehicle_id', vehicleId);
+    if (error) {
+      handleDbError('delete vehicle_note', error);
+      return false;
+    }
+    return true;
+  }
+  const { error } = await supabase.from('vehicle_notes').upsert(
+    {
+      user_id: userId,
+      vehicle_id: vehicleId,
+      text: text.trim(),
+    },
+    { onConflict: 'user_id,vehicle_id' }
+  );
+  if (error) {
+    handleDbError('upsert vehicle_note', error);
+    return false;
+  }
+  return true;
+}
+
+// -----------------------------------------------------------------------------
+// Email Notifications via Supabase Edge Function (send-notification)
+// -----------------------------------------------------------------------------
+export async function sendEmailNotification(
+  type: 'inquiry' | 'reservation' | 'test_drive',
+  payload: Record<string, unknown>
+): Promise<void> {
+  try {
+    await supabase.functions.invoke('send-notification', {
+      body: { type, payload },
+    });
+  } catch {
+    // Non-blocking: silently ignore when Edge Function is not deployed yet
+  }
 }

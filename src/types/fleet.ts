@@ -58,6 +58,7 @@ export interface Vehicle {
   description: string;
   inspectionHighlights: string[];
   documents: string[];
+  galleryImages?: string[];
   isUserListing?: boolean;
   sellerPhone?: string;
 }
@@ -138,6 +139,11 @@ export interface ReservationOrder {
   customerEmail: string;
   createdAt: string;
   holdUntil: string;
+  depositMethod?: 'none' | 'airtel' | 'mtn' | 'zamtel';
+  depositPhone?: string;
+  depositReference?: string;
+  depositAmountZmw?: number;
+  depositStatus?: 'none' | 'pending' | 'confirmed';
 }
 
 export interface InquiryRecord {

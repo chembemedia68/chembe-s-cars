@@ -9,6 +9,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  Images,
   LayoutDashboard,
   MessageSquare,
   Pencil,
@@ -24,7 +25,12 @@ import {
   X,
 } from 'lucide-react';
 import { YARD_ADDRESS_MAP, type ProvinceDeliveryInfo } from '../data/marketplaceData';
-import { deleteAppFile, isStoragePath, uploadAppFile } from '../lib/supabaseStorage';
+import {
+  deleteAppFile,
+  isStoragePath,
+  uploadAppFile,
+  uploadMultipleAppFiles,
+} from '../lib/supabaseStorage';
 import { formatKm, formatMoney } from '../utils/currency';
 import { SafeImage } from './SafeImage';
 import type {
@@ -230,6 +236,7 @@ export function AdminConsole({
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const vehicleImageInputRef = useRef<HTMLInputElement | null>(null);
+  const vehicleGalleryInputRef = useRef<HTMLInputElement | null>(null);
 
   const isAdmin = currentUser?.role === 'admin';
 
@@ -452,6 +459,91 @@ export function AdminConsole({
     } finally {
       setUploadingImage(false);
     }
+  };
+
+  const handleUploadGalleryImages = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (files.length === 0 || !editingVehicle) return;
+
+    const currentGallery = editingVehicle.galleryImages ?? [];
+    const remainingSlots = Math.max(0, 8 - currentGallery.length);
+    if (remainingSlots === 0) {
+      setImageUploadError('Maximum 8 gallery photos per vehicle.');
+      return;
+    }
+
+    setImageUploadError(null);
+    setUploadingImage(true);
+    try {
+      const { paths, errors } = await uploadMultipleAppFiles({
+        files,
+        featureName: 'vehicles',
+        itemId: editingVehicle.id,
+        maxCount: remainingSlots,
+      });
+
+      if (errors.length > 0) {
+        setImageUploadError(errors[0]);
+      }
+      if (paths.length > 0) {
+        const nextGallery = [...currentGallery, ...paths];
+        const nextCover = editingVehicle.image || paths[0];
+        const updated: Vehicle = {
+          ...editingVehicle,
+          image: nextCover,
+          galleryImages: nextGallery,
+        };
+        setEditingVehicle(updated);
+        if (!isNewVehicle) {
+          onSaveVehicle(updated, false);
+        }
+        onNotify(`Added ${paths.length} gallery photo${paths.length === 1 ? '' : 's'}.`);
+      }
+    } catch {
+      setImageUploadError('Could not upload gallery photos. Please try again.');
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleRemoveGalleryImage = async (targetPath: string) => {
+    if (!editingVehicle) return;
+    setImageUploadError(null);
+    setUploadingImage(true);
+    try {
+      if (isStoragePath(targetPath) && targetPath !== editingVehicle.image) {
+        await deleteAppFile(targetPath);
+      }
+      const nextGallery = (editingVehicle.galleryImages ?? []).filter((p) => p !== targetPath);
+      const updated: Vehicle = { ...editingVehicle, galleryImages: nextGallery };
+      setEditingVehicle(updated);
+      if (!isNewVehicle) {
+        onSaveVehicle(updated, false);
+      }
+      onNotify('Gallery photo removed.');
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleSetGalleryCover = (photoPath: string) => {
+    if (!editingVehicle) return;
+    const currentGallery = editingVehicle.galleryImages ?? [];
+    const oldCover = editingVehicle.image;
+    const nextGallery = oldCover && oldCover !== photoPath && !currentGallery.includes(oldCover)
+      ? [oldCover, ...currentGallery.filter((p) => p !== photoPath)]
+      : currentGallery.filter((p) => p !== photoPath);
+    const updated: Vehicle = {
+      ...editingVehicle,
+      image: photoPath,
+      galleryImages: nextGallery,
+    };
+    setEditingVehicle(updated);
+    if (!isNewVehicle) {
+      onSaveVehicle(updated, false);
+    }
+    onNotify('Updated cover photo.');
   };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1830,6 +1922,71 @@ export function AdminConsole({
                   {imageUploadError}
                 </p>
               )}
+
+              {/* Additional Gallery Photos */}
+              <div className="pt-2 border-t border-light-outline-variant/70 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-label text-[12px] font-semibold text-light-on-surface">
+                    <Images className="w-3.5 h-3.5 text-light-primary" aria-hidden="true" />
+                    <span>
+                      Gallery Photos ({(editingVehicle.galleryImages ?? []).length}/8)
+                    </span>
+                  </span>
+                  <input
+                    ref={vehicleGalleryInputRef}
+                    type="file"
+                    multiple
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    onChange={handleUploadGalleryImages}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingImage || (editingVehicle.galleryImages ?? []).length >= 8}
+                    onClick={() => vehicleGalleryInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-light-outline-variant bg-light-surface hover:bg-light-surface-container-low font-label text-[12px] font-semibold cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Add Photos</span>
+                  </button>
+                </div>
+
+                {(editingVehicle.galleryImages ?? []).length > 0 && (
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                    {(editingVehicle.galleryImages ?? []).map((photoPath, idx) => (
+                      <div
+                        key={`${photoPath}-${idx}`}
+                        className="group relative rounded-lg overflow-hidden border border-light-outline-variant bg-light-surface aspect-video"
+                      >
+                        <SafeImage
+                          src={photoPath}
+                          alt={`Gallery ${idx + 1}`}
+                          fallbackLabel={`#${idx + 1}`}
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute inset-x-0 bottom-0 bg-light-scrim/70 p-1 flex items-center justify-between gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleSetGalleryCover(photoPath)}
+                            className="font-label text-[10px] font-semibold text-white hover:underline cursor-pointer truncate"
+                          >
+                            Set cover
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Remove gallery photo ${idx + 1}`}
+                            disabled={uploadingImage}
+                            onClick={() => handleRemoveGalleryImage(photoPath)}
+                            className="text-red-300 hover:text-white cursor-pointer p-0.5"
+                          >
+                            <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="sm:col-span-2 flex justify-end gap-2 pt-2">

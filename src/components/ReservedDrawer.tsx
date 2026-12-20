@@ -1,7 +1,18 @@
-import { CheckCircle2, Trash2, X } from 'lucide-react';
+import { useState } from 'react';
+import { CheckCircle2, Smartphone, Trash2, X } from 'lucide-react';
 import { formatMoney } from '../utils/currency';
 import type { CurrencyCode, PublicUser, ReservationOrder, Vehicle } from '../types/fleet';
 import { SafeImage } from './SafeImage';
+
+export type DepositMethod = 'none' | 'airtel' | 'mtn' | 'zamtel';
+
+export interface ReservationDepositPayload {
+  depositMethod: DepositMethod;
+  depositPhone?: string;
+  depositReference?: string;
+  depositAmountZmw?: number;
+  depositStatus: 'none' | 'pending';
+}
 
 interface ReservedDrawerProps {
   open: boolean;
@@ -13,10 +24,17 @@ interface ReservedDrawerProps {
   lastOrder: ReservationOrder | null;
   onClose: () => void;
   onRemoveVehicle: (vehicleId: string) => void;
-  onConfirmReservation: () => void;
+  onConfirmReservation: (deposit: ReservationDepositPayload) => void;
   onClearLastOrder: () => void;
   onPromptSignIn: () => void;
 }
+
+const DEPOSIT_METHODS: Array<{ id: DepositMethod; label: string; hint: string }> = [
+  { id: 'none', label: 'Pay after inspection (Free hold)', hint: '48-hour courtesy yard hold' },
+  { id: 'airtel', label: 'Airtel Money (10% hold)', hint: 'Send to +260 767486515' },
+  { id: 'mtn', label: 'MTN MoMo (10% hold)', hint: 'Send to +260 767486515' },
+  { id: 'zamtel', label: 'Zamtel Kwacha (10% hold)', hint: 'Send to +260 767486515' },
+];
 
 export function ReservedDrawer({
   open,
@@ -32,10 +50,35 @@ export function ReservedDrawer({
   onClearLastOrder,
   onPromptSignIn,
 }: ReservedDrawerProps) {
+  const [depositMethod, setDepositMethod] = useState<DepositMethod>('none');
+  const [depositPhone, setDepositPhone] = useState('');
+  const [depositReference, setDepositReference] = useState('');
+  const [validationError, setValidationError] = useState<string | null>(null);
+
   if (!open) return null;
 
   const totalZmw = reservedVehicles.reduce((sum, car) => sum + car.priceZmw, 0);
   const depositEstimate = Math.round(totalZmw * 0.1);
+  const isMobileMoney = depositMethod !== 'none';
+
+  const handleConfirm = () => {
+    if (reservedVehicles.length === 0) return;
+    if (isMobileMoney && !depositPhone.trim()) {
+      setValidationError('Enter the mobile money phone number you are sending from.');
+      return;
+    }
+    setValidationError(null);
+    onConfirmReservation({
+      depositMethod,
+      depositPhone: isMobileMoney ? depositPhone.trim() : undefined,
+      depositReference: isMobileMoney && depositReference.trim() ? depositReference.trim() : undefined,
+      depositAmountZmw: isMobileMoney ? depositEstimate : undefined,
+      depositStatus: isMobileMoney ? 'pending' : 'none',
+    });
+    setDepositPhone('');
+    setDepositReference('');
+    setDepositMethod('none');
+  };
 
   return (
     <div
@@ -46,11 +89,11 @@ export function ReservedDrawer({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-light-surface-container-lowest h-full p-5 md:p-7 flex flex-col justify-between shadow-2xl border-l border-light-outline-variant"
+        className="w-full max-w-md bg-light-surface-container-lowest h-full p-5 md:p-6 flex flex-col justify-between shadow-2xl border-l border-light-outline-variant"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header + Item List */}
-        <div className="flex flex-col gap-5 min-h-0 flex-1">
+        <div className="flex flex-col gap-4 min-h-0 flex-1 overflow-y-auto pr-0.5">
           <div className="flex items-center justify-between border-b border-light-outline-variant pb-4 shrink-0">
             <div>
               <h2
@@ -73,7 +116,7 @@ export function ReservedDrawer({
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto flex flex-col gap-3 pr-0.5">
+          <div className="flex flex-col gap-3">
             {lastOrder && reservedVehicles.length === 0 ? (
               <div className="rounded-xl bg-light-tertiary-container/60 border border-brand-emerald/30 p-4 flex flex-col gap-2">
                 <div className="flex items-center gap-2 text-light-tertiary">
@@ -89,6 +132,23 @@ export function ReservedDrawer({
                   Held for {lastOrder.customerName} until {lastOrder.holdUntil}. Our Lusaka desk
                   has logged your reservation invoice summary.
                 </p>
+                {lastOrder.depositMethod && lastOrder.depositMethod !== 'none' && (
+                  <div className="rounded-lg bg-light-surface border border-light-outline-variant p-2.5 text-[12px] font-body text-light-on-surface">
+                    <p className="font-label font-semibold text-light-primary capitalize">
+                      Deposit: {lastOrder.depositMethod} Mobile Money ({lastOrder.depositStatus})
+                    </p>
+                    {lastOrder.depositAmountZmw ? (
+                      <p className="font-mono tabular-nums text-[12px]">
+                        Amount: {formatMoney(lastOrder.depositAmountZmw, currency, exchangeRate)}
+                      </p>
+                    ) : null}
+                    {lastOrder.depositReference && (
+                      <p className="font-mono text-[11px] text-light-on-surface-variant">
+                        Txn Ref: {lastOrder.depositReference}
+                      </p>
+                    )}
+                  </div>
+                )}
                 <div className="border-t border-brand-emerald/20 pt-2 mt-1 flex flex-col gap-1">
                   {lastOrder.vehicles.map((v) => (
                     <div
@@ -121,44 +181,119 @@ export function ReservedDrawer({
                 </p>
               </div>
             ) : (
-              reservedVehicles.map((car) => (
-                <div
-                  key={car.id}
-                  className="rounded-xl border border-light-outline-variant p-3 flex items-center gap-3 bg-light-surface"
-                >
-                  <div className="w-20 h-14 rounded-lg overflow-hidden bg-light-surface-container-low shrink-0">
-                    <SafeImage
-                      src={car.image}
-                      alt={car.title}
-                      fallbackLabel={car.id}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-title text-[14px] font-semibold text-light-on-surface truncate">
-                      {car.title}
-                    </p>
-                    <p className="font-mono text-[12px] font-semibold text-light-primary tabular-nums">
-                      {formatMoney(car.priceZmw, currency, exchangeRate)} · {car.yard}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onRemoveVehicle(car.id)}
-                    aria-label={`Remove ${car.title}`}
-                    className="inline-flex items-center gap-1 text-light-error hover:underline font-label text-[12px] font-semibold shrink-0 cursor-pointer p-1"
+              <>
+                {reservedVehicles.map((car) => (
+                  <div
+                    key={car.id}
+                    className="rounded-xl border border-light-outline-variant p-3 flex items-center gap-3 bg-light-surface"
                   >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span className="hidden sm:inline">Remove</span>
-                  </button>
+                    <div className="w-20 h-14 rounded-lg overflow-hidden bg-light-surface-container-low shrink-0">
+                      <SafeImage
+                        src={car.image}
+                        alt={car.title}
+                        fallbackLabel={car.id}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-title text-[14px] font-semibold text-light-on-surface truncate">
+                        {car.title}
+                      </p>
+                      <p className="font-mono text-[12px] font-semibold text-light-primary tabular-nums">
+                        {formatMoney(car.priceZmw, currency, exchangeRate)} · {car.yard}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveVehicle(car.id)}
+                      aria-label={`Remove ${car.title}`}
+                      className="inline-flex items-center gap-1 text-light-error hover:underline font-label text-[12px] font-semibold shrink-0 cursor-pointer p-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span className="hidden sm:inline">Remove</span>
+                    </button>
+                  </div>
+                ))}
+
+                {/* Mobile Money Deposit Flow */}
+                <div className="rounded-xl border border-light-outline-variant bg-light-surface p-3.5 flex flex-col gap-2.5 mt-1">
+                  <div className="flex items-center gap-2">
+                    <Smartphone className="w-4 h-4 text-light-primary shrink-0" aria-hidden="true" />
+                    <span className="font-label text-[12px] font-semibold text-light-on-surface">
+                      Hold deposit option
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5" role="radiogroup" aria-label="Deposit method">
+                    {DEPOSIT_METHODS.map((method) => {
+                      const active = depositMethod === method.id;
+                      return (
+                        <button
+                          key={method.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => {
+                            setDepositMethod(method.id);
+                            setValidationError(null);
+                          }}
+                          className={`w-full text-left px-3 py-2 rounded-lg border transition-colors cursor-pointer ${
+                            active
+                              ? 'border-light-primary bg-light-primary/5'
+                              : 'border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low'
+                          }`}
+                        >
+                          <p className="font-label text-[12px] font-semibold text-light-on-surface">
+                            {method.label}
+                          </p>
+                          <p className="font-body text-[11px] text-light-on-surface-variant">
+                            {method.hint}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {isMobileMoney && (
+                    <div className="pt-1 flex flex-col gap-2 border-t border-light-outline-variant/60">
+                      <p className="font-body text-[11px] text-light-on-surface-variant leading-snug">
+                        Send{' '}
+                        <span className="font-mono font-semibold text-light-primary">
+                          {formatMoney(depositEstimate, currency, exchangeRate)}
+                        </span>{' '}
+                        to <span className="font-mono font-semibold">+260 767486515</span> (Chembe&apos;s
+                        Cars), then enter your details below so our desk confirms your hold.
+                      </p>
+                      <input
+                        type="tel"
+                        value={depositPhone}
+                        onChange={(e) => setDepositPhone(e.target.value)}
+                        placeholder="Sender phone (+260 97/96/95...)"
+                        className="w-full rounded-lg border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 min-h-[40px] font-body text-[13px] text-light-on-surface focus:border-light-primary focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={depositReference}
+                        onChange={(e) => setDepositReference(e.target.value)}
+                        placeholder="Transaction ID / Ref (optional)"
+                        className="w-full rounded-lg border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 min-h-[40px] font-mono text-[12px] text-light-on-surface focus:border-light-primary focus:outline-none"
+                      />
+                    </div>
+                  )}
+
+                  {validationError && (
+                    <p className="font-label text-[11px] font-semibold text-light-error">
+                      {validationError}
+                    </p>
+                  )}
                 </div>
-              ))
+              </>
             )}
           </div>
         </div>
 
         {/* Footer Totals & Confirm */}
-        <div className="border-t border-light-outline-variant pt-4 flex flex-col gap-3 shrink-0">
+        <div className="border-t border-light-outline-variant pt-4 flex flex-col gap-3 shrink-0 mt-3">
           <div className="flex flex-col gap-1">
             <div className="flex items-center justify-between">
               <span className="font-label text-[14px] font-semibold text-light-on-surface">
@@ -178,8 +313,10 @@ export function ReservedDrawer({
             )}
             {reservedVehicles.length > 0 && (
               <div className="flex items-center justify-between text-[12px] text-light-on-surface-variant">
-                <span className="font-body">Optional 10% hold deposit</span>
-                <span className="font-mono tabular-nums">
+                <span className="font-body">
+                  {isMobileMoney ? 'Selected 10% MoMo deposit' : 'Optional 10% hold deposit'}
+                </span>
+                <span className="font-mono tabular-nums font-semibold">
                   {formatMoney(depositEstimate, currency, exchangeRate)}
                 </span>
               </div>
@@ -199,18 +336,20 @@ export function ReservedDrawer({
           <button
             type="button"
             disabled={reservedVehicles.length === 0}
-            onClick={onConfirmReservation}
+            onClick={handleConfirm}
             className={`w-full min-h-[44px] rounded-lg font-label text-[14px] font-semibold transition-colors ${
               reservedVehicles.length === 0
                 ? 'bg-light-surface-container text-light-on-surface-variant cursor-not-allowed'
                 : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container cursor-pointer'
             }`}
           >
-            Confirm Live Reservation
+            {isMobileMoney ? 'Confirm Hold with Mobile Money' : 'Confirm Live Reservation'}
           </button>
 
           <p className="font-body text-[11px] text-light-on-surface-variant text-center">
-            No card charged online. Final payment arranged after yard inspection.
+            {isMobileMoney
+              ? 'Our Lusaka desk verifies Mobile Money receipts within 15 minutes.'
+              : 'No card charged online. Final payment arranged after yard inspection.'}
           </p>
         </div>
       </div>

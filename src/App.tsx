@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Megaphone } from 'lucide-react';
+import { CheckCircle2, Megaphone, MessageCircle } from 'lucide-react';
 import { AdminConsole } from './components/AdminConsole';
 import { AuthModal, type AuthMode } from './components/AuthModal';
 import { CompareModal } from './components/CompareModal';
@@ -11,7 +11,7 @@ import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { InfoSections } from './components/InfoSections';
 import { LegalModal } from './components/LegalModal';
-import { ReservedDrawer } from './components/ReservedDrawer';
+import { ReservedDrawer, type ReservationDepositPayload } from './components/ReservedDrawer';
 import { ReviewsDeliverySection } from './components/ReviewsDeliverySection';
 import { SellCarModal } from './components/SellCarModal';
 import { ToolsAndRecentSection } from './components/ToolsAndRecentSection';
@@ -25,16 +25,20 @@ import {
   createProfileDb,
   createReservationDb,
   createReviewDb,
+  createSavedSearchDb,
   createTestDriveDb,
   createVehicleDb,
   deleteInquiryDb,
+  deletePriceAlertDb,
   deleteProfileDb,
   deleteReservationDb,
   deleteReviewDb,
+  deleteSavedSearchDb,
   deleteTestDriveDb,
   deleteVehicleDb,
   loadSupabaseStoreData,
   releaseReservationVehiclesDb,
+  sendEmailNotification,
   touchLastLoginDb,
   updateAppSettingsDb,
   updateDeliveryRateDb,
@@ -45,7 +49,9 @@ import {
   updateTestDriveStatusDb,
   updateVehicleDb,
   updateVehicleStatusDb,
+  upsertPriceAlertDb,
   upsertUserPreferencesDb,
+  upsertVehicleNoteDb,
 } from './lib/supabaseDb';
 import {
   DEFAULT_FEATURE_SETTINGS,
@@ -182,7 +188,18 @@ function normalizeCurrentUser(raw: unknown, accounts: UserAccount[]): PublicUser
 function loadInitialFleet(): Vehicle[] {
   const storedFleet = readStorage<Vehicle[] | null>(STORAGE_KEYS.fleet, null);
   if (Array.isArray(storedFleet)) {
-    return storedFleet;
+    const existingIds = new Set(storedFleet.map((v) => v.id));
+    const missingSeedVehicles = INITIAL_FLEET.filter((v) => !existingIds.has(v.id));
+    // Refresh static local image URLs on seeded vehicles that don't use Storage/external uploads
+    const seedMap = new Map(INITIAL_FLEET.map((v) => [v.id, v]));
+    const refreshed = storedFleet.map((v) => {
+      const seed = seedMap.get(v.id);
+      if (seed && !isStoragePath(v.image) && v.image.startsWith('/assets/')) {
+        return { ...v, image: seed.image };
+      }
+      return v;
+    });
+    return missingSeedVehicles.length > 0 ? [...refreshed, ...missingSeedVehicles] : refreshed;
   }
   const legacyUserListings = readStorage<Vehicle[]>(STORAGE_KEYS.userListings, []);
   if (Array.isArray(legacyUserListings) && legacyUserListings.length > 0) {
@@ -398,7 +415,7 @@ export default function App() {
     vehicleNotes,
   ]);
 
-  // Persist per-user storefront preferences to Supabase (debounced)
+  // Persist per-user storefront preferences & profile settings to Supabase (debounced)
   useEffect(() => {
     if (!supabaseHydrated || !currentUser) return;
     const timer = window.setTimeout(() => {
@@ -409,6 +426,7 @@ export default function App() {
         reservedIds,
         currency,
         tradeInCreditZmw,
+        userSettings,
       });
     }, 400);
     return () => window.clearTimeout(timer);
@@ -421,6 +439,7 @@ export default function App() {
     reservedIds,
     currency,
     tradeInCreditZmw,
+    userSettings,
   ]);
 
   // Support shareable deep-link (?vehicle=ZM-101)
@@ -499,9 +518,24 @@ export default function App() {
         }
         if (payload.reviews) setReviews(payload.reviews);
         if (payload.profiles) setAccounts(payload.profiles);
+        if (payload.ownProfileExtra) {
+          setCurrentUser((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  city: payload.ownProfileExtra?.city ?? prev.city,
+                  avatarPath: payload.ownProfileExtra?.avatarPath ?? prev.avatarPath,
+                  preferredYard: payload.ownProfileExtra?.preferredYard ?? prev.preferredYard,
+                }
+              : prev
+          );
+        }
         if (payload.reservations) setOrders(payload.reservations);
         if (payload.testDrives) setTestDrives(payload.testDrives);
         if (payload.inquiries) setInquiries(payload.inquiries);
+        if (payload.savedSearches) setSavedSearches(payload.savedSearches);
+        if (payload.priceAlerts) setPriceAlerts(payload.priceAlerts);
+        if (payload.vehicleNotes) setVehicleNotes(payload.vehicleNotes);
         if (payload.reservedVehicleIdsFromDb) setReservedIds(payload.reservedVehicleIdsFromDb);
         if (payload.confirmedVehicleIdsFromDb) setConfirmedIds(payload.confirmedVehicleIdsFromDb);
         if (payload.preferences) {
@@ -515,6 +549,12 @@ export default function App() {
           }
           setCurrency(payload.preferences.currency);
           setTradeInCreditZmw(payload.preferences.tradeInCreditZmw);
+          if (payload.preferences.userSettings) {
+            setUserSettings((prev) => ({
+              ...prev,
+              ...payload.preferences!.userSettings,
+            }));
+          }
         }
         setSupabaseHydrated(true);
       } catch (err) {
@@ -548,6 +588,9 @@ export default function App() {
         setOrders([]);
         setTestDrives([]);
         setInquiries([]);
+        setSavedSearches([]);
+        setPriceAlerts([]);
+        setVehicleNotes([]);
         void hydrateFromSupabase();
       }
     });
@@ -829,42 +872,66 @@ export default function App() {
     [vehicles, showToast]
   );
 
-  const handleConfirmReservation = useCallback(() => {
-    if (reservedVehicles.length === 0) return;
+  const handleConfirmReservation = useCallback(
+    (deposit?: ReservationDepositPayload) => {
+      if (reservedVehicles.length === 0) return;
 
-    const holdDate = new Date(Date.now() + 48 * 60 * 60 * 1000);
-    const holdUntil = holdDate.toLocaleDateString('en-GB', {
-      day: 'numeric',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+      const holdDate = new Date(Date.now() + 48 * 60 * 60 * 1000);
+      const holdUntil = holdDate.toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
 
-    const refNum = `CHM-${new Date().getFullYear()}-${String(1000 + orders.length + 1)}`;
-    const newOrder: ReservationOrder = {
-      reference: refNum,
-      vehicleIds: reservedVehicles.map((v) => v.id),
-      vehicles: reservedVehicles.map((v) => ({
-        id: v.id,
-        title: v.title,
-        yard: v.yard,
-        priceZmw: v.priceZmw,
-      })),
-      totalZmw: reservedVehicles.reduce((sum, v) => sum + v.priceZmw, 0),
-      tradeInCreditZmw: tradeInCreditZmw > 0 ? tradeInCreditZmw : undefined,
-      customerName: currentUser?.name || 'Guest Buyer',
-      customerEmail: currentUser?.email || 'Walk-in Online Hold',
-      createdAt: new Date().toISOString(),
-      holdUntil,
-    };
+      const refNum = `CHM-${new Date().getFullYear()}-${String(1000 + orders.length + 1)}`;
+      const newOrder: ReservationOrder = {
+        reference: refNum,
+        vehicleIds: reservedVehicles.map((v) => v.id),
+        vehicles: reservedVehicles.map((v) => ({
+          id: v.id,
+          title: v.title,
+          yard: v.yard,
+          priceZmw: v.priceZmw,
+        })),
+        totalZmw: reservedVehicles.reduce((sum, v) => sum + v.priceZmw, 0),
+        tradeInCreditZmw: tradeInCreditZmw > 0 ? tradeInCreditZmw : undefined,
+        customerName: currentUser?.name || 'Guest Buyer',
+        customerEmail: currentUser?.email || 'Walk-in Online Hold',
+        createdAt: new Date().toISOString(),
+        holdUntil,
+        depositMethod: deposit?.depositMethod ?? 'none',
+        depositPhone: deposit?.depositPhone,
+        depositReference: deposit?.depositReference,
+        depositAmountZmw: deposit?.depositAmountZmw,
+        depositStatus: deposit?.depositStatus ?? 'none',
+      };
 
-    setOrders((prev) => [newOrder, ...prev]);
-    setConfirmedIds((prev) => Array.from(new Set([...prev, ...newOrder.vehicleIds])));
-    setReservedIds([]);
-    setLastOrder(newOrder);
-    void createReservationDb(newOrder);
-    showToast(`Reservation ${refNum} confirmed!`);
-  }, [reservedVehicles, orders.length, tradeInCreditZmw, currentUser, showToast]);
+      setOrders((prev) => [newOrder, ...prev]);
+      setConfirmedIds((prev) => Array.from(new Set([...prev, ...newOrder.vehicleIds])));
+      setReservedIds([]);
+      setLastOrder(newOrder);
+      void createReservationDb(newOrder);
+      void sendEmailNotification('reservation', {
+        reference: newOrder.reference,
+        customerName: newOrder.customerName,
+        customerEmail: newOrder.customerEmail,
+        totalZmw: newOrder.totalZmw,
+        holdUntil: newOrder.holdUntil,
+        vehicles: newOrder.vehicles,
+        depositMethod: newOrder.depositMethod,
+        depositAmountZmw: newOrder.depositAmountZmw,
+        depositPhone: newOrder.depositPhone,
+        depositReference: newOrder.depositReference,
+      });
+      showToast(
+        newOrder.depositMethod !== 'none'
+          ? `Reservation ${refNum} confirmed (Mobile Money deposit logged).`
+          : `Reservation ${refNum} confirmed!`
+      );
+    },
+    [reservedVehicles, orders.length, tradeInCreditZmw, currentUser, showToast]
+  );
 
   const handleAddListing = useCallback(
     (listing: Vehicle) => {
@@ -878,8 +945,15 @@ export default function App() {
   const handleDeleteVehicle = useCallback(
     (id: string, notice = 'Vehicle removed from fleet.') => {
       const target = vehicles.find((item) => item.id === id);
-      if (target && isStoragePath(target.image)) {
-        void deleteAppFile(target.image);
+      if (target) {
+        if (isStoragePath(target.image)) {
+          void deleteAppFile(target.image);
+        }
+        (target.galleryImages ?? []).forEach((imgPath) => {
+          if (isStoragePath(imgPath) && imgPath !== target.image) {
+            void deleteAppFile(imgPath);
+          }
+        });
       }
       setVehicles((prev) => prev.filter((item) => item.id !== id));
       setReservedIds((prev) => prev.filter((r) => r !== id));
@@ -1036,16 +1110,25 @@ export default function App() {
     showToast('Signed out of Chembe’s Cars account.');
   }, [showToast]);
 
-  // User Profile & Settings handlers
+  // User Profile & Settings handlers (synced to Supabase when signed in)
   const handleUpdateProfile = useCallback(
     (updates: Partial<PublicUser>) => {
       setCurrentUser((prev) => {
         if (!prev) return prev;
         const next: PublicUser = { ...prev, ...updates };
-        if (updates.name !== undefined || updates.phone !== undefined) {
+        if (
+          updates.name !== undefined ||
+          updates.phone !== undefined ||
+          updates.city !== undefined ||
+          updates.avatarPath !== undefined ||
+          updates.preferredYard !== undefined
+        ) {
           void updateOwnProfileDb({
             name: next.name,
             phone: next.phone,
+            city: next.city,
+            avatarPath: next.avatarPath ?? null,
+            preferredYard: next.preferredYard,
           });
           setAccounts((accPrev) =>
             accPrev.map((acc) =>
@@ -1086,6 +1169,7 @@ export default function App() {
       createdAt: new Date().toISOString(),
     };
     setSavedSearches((prev) => [newSearch, ...prev].slice(0, 15));
+    void createSavedSearchDb(newSearch);
     showToast('Search saved to your profile.');
   }, [currentUser, searchQuery, category, yard, fuelFilter, maxPriceZmw, sortBy, showToast]);
 
@@ -1107,6 +1191,7 @@ export default function App() {
   const handleDeleteSavedSearch = useCallback(
     (id: string) => {
       setSavedSearches((prev) => prev.filter((item) => item.id !== id));
+      void deleteSavedSearchDb(id);
       showToast('Saved search removed.');
     },
     [showToast]
@@ -1114,19 +1199,15 @@ export default function App() {
 
   const handleAddPriceAlert = useCallback(
     (vehicle: Vehicle, targetPriceZmw: number) => {
-      setPriceAlerts((prev) => {
-        const filtered = prev.filter((item) => item.vehicleId !== vehicle.id);
-        return [
-          {
-            id: `ALT-${Date.now().toString(36).toUpperCase()}`,
-            vehicleId: vehicle.id,
-            vehicleTitle: vehicle.title,
-            targetPriceZmw,
-            createdAt: new Date().toISOString(),
-          },
-          ...filtered,
-        ];
-      });
+      const alert: PriceAlert = {
+        id: `ALT-${Date.now().toString(36).toUpperCase()}`,
+        vehicleId: vehicle.id,
+        vehicleTitle: vehicle.title,
+        targetPriceZmw,
+        createdAt: new Date().toISOString(),
+      };
+      setPriceAlerts((prev) => [alert, ...prev.filter((item) => item.vehicleId !== vehicle.id)]);
+      void upsertPriceAlertDb(alert);
       showToast(`Price alert set for ${vehicle.shortTitle}.`);
     },
     [showToast]
@@ -1135,6 +1216,7 @@ export default function App() {
   const handleDeletePriceAlert = useCallback(
     (id: string) => {
       setPriceAlerts((prev) => prev.filter((item) => item.id !== id));
+      void deletePriceAlertDb(id);
       showToast('Price alert removed.');
     },
     [showToast]
@@ -1150,6 +1232,7 @@ export default function App() {
           ...without,
         ];
       });
+      void upsertVehicleNoteDb(vehicleId, text);
       showToast(text ? 'Vehicle note saved.' : 'Vehicle note cleared.');
     },
     [showToast]
@@ -1554,9 +1637,17 @@ export default function App() {
       };
       setInquiries((prev) => [record, ...prev]);
       void createInquiryDb(record);
+      void sendEmailNotification('inquiry', {
+        id: record.id,
+        name: record.name,
+        phone: record.phone,
+        message: record.message,
+        vehicleId: record.vehicleId,
+        customerEmail: currentUser?.email,
+      });
       showToast(`Inquiry #${record.id} submitted.`);
     },
-    [inquiries.length, showToast]
+    [inquiries.length, currentUser?.email, showToast]
   );
 
   const handleScheduleTestDrive = useCallback(
@@ -1569,9 +1660,20 @@ export default function App() {
       };
       setTestDrives((prev) => [booking, ...prev]);
       void createTestDriveDb(booking);
+      void sendEmailNotification('test_drive', {
+        id: booking.id,
+        name: booking.name,
+        phone: booking.phone,
+        vehicleTitle: booking.vehicleTitle,
+        yard: booking.yard,
+        date: booking.date,
+        timeSlot: booking.timeSlot,
+        notes: booking.notes,
+        customerEmail: currentUser?.email,
+      });
       showToast(`Test drive scheduled (${booking.date} · ${booking.timeSlot}).`);
     },
-    [testDrives.length, showToast]
+    [testDrives.length, currentUser?.email, showToast]
   );
 
   const handleCancelTestDrive = useCallback(
@@ -1873,10 +1975,12 @@ export default function App() {
           open={sellOpen}
           currency={effectiveCurrency}
           exchangeRate={exchangeRate}
+          currentUser={currentUser}
           userListings={userListings}
           onClose={() => setSellOpen(false)}
           onAddListing={handleAddListing}
           onDeleteListing={handleDeleteUserListing}
+          onPromptSignIn={() => handleOpenAuth('signin')}
         />
       )}
 
@@ -1935,6 +2039,20 @@ export default function App() {
       />
 
       <LegalModal doc={legalDoc} onClose={() => setLegalDoc(null)} />
+
+      {/* Floating Direct WhatsApp Button */}
+      <a
+        href="https://wa.me/260767486515?text=Hello%20Chembe%27s%20Cars%2C%20I%27d%20like%20to%20inquire%20about%20available%20vehicles."
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Chat with Chembe's Cars on WhatsApp"
+        title="Chat on WhatsApp"
+        className={`fixed right-4 z-30 w-12 h-12 rounded-full bg-[#25D366] text-[#0b2a14] shadow-lg hover:scale-105 hover:brightness-95 transition-all inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
+          settings.compareVehicles && compareVehicles.length > 0 ? 'bottom-20 md:bottom-24' : 'bottom-5'
+        }`}
+      >
+        <MessageCircle className="w-6 h-6" aria-hidden="true" />
+      </a>
 
       {/* Transient Action Confirmation Toast */}
       {toast && (
