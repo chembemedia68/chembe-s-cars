@@ -245,6 +245,7 @@ function mapReservationFromRow(row: Record<string, unknown>): ReservationOrder {
     createdAt: row.created_at ? String(row.created_at) : new Date().toISOString(),
     holdUntil: String(row.hold_until ?? ''),
     depositMethod:
+      row.deposit_method === 'lenco' ||
       row.deposit_method === 'airtel' ||
       row.deposit_method === 'mtn' ||
       row.deposit_method === 'zamtel'

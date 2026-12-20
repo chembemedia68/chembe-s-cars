@@ -672,7 +672,7 @@ alter table public.profiles add column if not exists preferred_yard text
 alter table public.vehicles add column if not exists gallery_images text[] not null default '{}';
 
 alter table public.reservations add column if not exists deposit_method text
-  check (deposit_method is null or deposit_method in ('none', 'airtel', 'mtn', 'zamtel'));
+  check (deposit_method is null or deposit_method in ('none', 'lenco', 'airtel', 'mtn', 'zamtel'));
 alter table public.reservations add column if not exists deposit_phone text;
 alter table public.reservations add column if not exists deposit_reference text;
 alter table public.reservations add column if not exists deposit_amount_zmw bigint

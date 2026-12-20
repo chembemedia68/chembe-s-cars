@@ -897,7 +897,7 @@ export default function App() {
         totalZmw: reservedVehicles.reduce((sum, v) => sum + v.priceZmw, 0),
         tradeInCreditZmw: tradeInCreditZmw > 0 ? tradeInCreditZmw : undefined,
         customerName: currentUser?.name || 'Guest Buyer',
-        customerEmail: currentUser?.email || 'Walk-in Online Hold',
+        customerEmail: deposit?.depositEmail || currentUser?.email || 'Walk-in Online Hold',
         createdAt: new Date().toISOString(),
         holdUntil,
         depositMethod: deposit?.depositMethod ?? 'none',
@@ -924,11 +924,15 @@ export default function App() {
         depositPhone: newOrder.depositPhone,
         depositReference: newOrder.depositReference,
       });
-      showToast(
-        newOrder.depositMethod !== 'none'
-          ? `Reservation ${refNum} confirmed (Mobile Money deposit logged).`
-          : `Reservation ${refNum} confirmed!`
-      );
+      const toastMessage =
+        newOrder.depositMethod === 'lenco'
+          ? newOrder.depositStatus === 'confirmed'
+            ? `Reservation ${refNum} confirmed — Lenco deposit verified!`
+            : `Reservation ${refNum} saved — Lenco deposit pending verification.`
+          : newOrder.depositMethod !== 'none'
+            ? `Reservation ${refNum} confirmed (Mobile Money deposit logged).`
+            : `Reservation ${refNum} confirmed!`;
+      showToast(toastMessage);
     },
     [reservedVehicles, orders.length, tradeInCreditZmw, currentUser, showToast]
   );

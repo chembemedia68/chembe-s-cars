@@ -15,7 +15,7 @@ alter table public.vehicles add column if not exists gallery_images text[] not n
 
 -- 3. Extend reservations with Mobile Money deposit tracking
 alter table public.reservations add column if not exists deposit_method text
-  check (deposit_method is null or deposit_method in ('none', 'airtel', 'mtn', 'zamtel'));
+  check (deposit_method is null or deposit_method in ('none', 'lenco', 'airtel', 'mtn', 'zamtel'));
 alter table public.reservations add column if not exists deposit_phone text;
 alter table public.reservations add column if not exists deposit_reference text;
 alter table public.reservations add column if not exists deposit_amount_zmw bigint

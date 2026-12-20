@@ -139,7 +139,7 @@ export interface ReservationOrder {
   customerEmail: string;
   createdAt: string;
   holdUntil: string;
-  depositMethod?: 'none' | 'airtel' | 'mtn' | 'zamtel';
+  depositMethod?: 'none' | 'lenco' | 'airtel' | 'mtn' | 'zamtel';
   depositPhone?: string;
   depositReference?: string;
   depositAmountZmw?: number;
