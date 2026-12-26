@@ -13,6 +13,8 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { TIME_SLOTS } from '../data/marketplaceData';
+import { SHOWROOM_HANDOVER_URL } from '../data/fleetData';
+import { SafeImage } from './SafeImage';
 import type { InquiryRecord, TestDriveBooking, Vehicle, YardLocation } from '../types/fleet';
 
 interface InfoSectionsProps {
@@ -180,35 +182,38 @@ export function InfoSections({
 
   return (
     <>
-      {/* Why Chembe's Cars Section */}
+      {/* Why Chembe's Cars Section — Airy Editorial 4-Column Row */}
       <section
         id="why-chembes-cars"
-        className="bg-light-surface-container-low border-y border-light-outline-variant py-8 md:py-12 scroll-mt-20"
+        className="bg-light-surface-container-lowest border-y border-light-outline-variant py-12 md:py-16 scroll-mt-16"
       >
-        <div className="max-w-7xl mx-auto px-4 md:px-6 flex flex-col gap-5 md:gap-8">
-          <div className="flex flex-col gap-1.5">
-            <h2 className="font-headline text-[26px] leading-[32px] md:text-[36px] md:leading-[42px] tracking-[-0.15px] md:tracking-[-0.25px] font-bold text-light-on-surface">
+        <div className="max-w-7xl mx-auto px-4 md:px-6 flex flex-col gap-8">
+          <div className="flex flex-col gap-1.5 max-w-2xl">
+            <h2 className="font-headline text-[28px] leading-[1.15] md:text-[38px] tracking-[-0.02em] font-bold text-light-on-surface text-balance">
               Why Chembe&#39;s Cars
             </h2>
-            <p className="font-body text-[14px] leading-5 md:text-[16px] md:leading-6 text-light-on-surface-variant max-w-[60ch]">
+            <p className="font-body text-[14px] md:text-[15px] leading-relaxed text-light-on-surface-variant">
               Built for Zambian drivers who want transparent ZMW pricing, verified titles, and
               real-time availability without middleman guesswork.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 items-stretch">
-            {VALUE_PROPS.map(({ title, description, Icon, iconColor }) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 pt-2">
+            {VALUE_PROPS.map(({ title, description, Icon, iconColor }, index) => (
               <article
                 key={title}
-                className="h-full rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-5 md:p-6 flex flex-col gap-2.5"
+                className="flex flex-col gap-3 pt-5 border-t border-light-outline-variant"
               >
-                <div className="flex items-center gap-2.5">
-                  <Icon className={`w-5 h-5 md:w-6 md:h-6 shrink-0 ${iconColor}`} aria-hidden="true" />
-                  <h3 className="font-headline text-[16px] md:text-[18px] leading-6 font-semibold text-light-on-surface">
-                    {title}
-                  </h3>
+                <div className="flex items-center justify-between gap-2">
+                  <Icon className={`w-5 h-5 shrink-0 ${iconColor}`} aria-hidden="true" />
+                  <span className="font-mono text-[12px] text-light-on-surface-variant tabular-nums">
+                    0{index + 1}
+                  </span>
                 </div>
-                <p className="font-body text-[14px] leading-[21px] text-light-on-surface-variant text-pretty">
+                <h3 className="font-headline text-[17px] leading-snug font-semibold text-light-on-surface">
+                  {title}
+                </h3>
+                <p className="font-body text-[14px] leading-relaxed text-light-on-surface-variant text-pretty">
                   {description}
                 </p>
               </article>
@@ -217,59 +222,61 @@ export function InfoSections({
         </div>
       </section>
 
-      {/* About Section */}
+      {/* About Section — Editorial Split with Delivery Lounge Photography */}
       <section
         id="about"
-        className="max-w-7xl w-full mx-auto px-4 md:px-6 py-8 md:py-12 scroll-mt-20"
+        className="max-w-7xl w-full mx-auto px-4 md:px-6 py-12 md:py-16 scroll-mt-16"
       >
-        <div className="rounded-2xl bg-light-primary text-light-on-primary p-6 md:p-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center">
-          <div className="lg:col-span-7 flex flex-col gap-4">
-            <h2 className="font-headline text-[26px] leading-[32px] md:text-[36px] md:leading-[42px] tracking-[-0.15px] md:tracking-[-0.25px] font-bold text-light-on-primary">
-              About Chembe&#39;s Cars Limited
-            </h2>
-            <p className="font-body text-[14px] leading-[22px] md:text-[16px] md:leading-[25px] text-light-on-primary-container max-w-[62ch] text-pretty">
-              Founded in Zambia by Chembe Mulila, Chembe&#39;s Cars Limited connects everyday
-              drivers, families, and corporate fleets with reliable vehicles backed by real-time
-              inventory transparency. From our flagship Great East Road yard in Lusaka to our
-              Copperbelt hubs in Kitwe and Ndola, every car is priced clearly in Zambian Kwacha.
-            </p>
-            <div className="flex flex-wrap items-center gap-5 pt-1">
-              <div className="flex items-center gap-2">
-                <MapPin className="w-5 h-5 text-light-secondary-container shrink-0" aria-hidden="true" />
-                <span className="font-label text-[14px] font-semibold">Lusaka · Kitwe · Ndola</span>
-              </div>
-              <div className="flex items-center gap-2">
+        <div className="rounded-2xl overflow-hidden bg-light-primary text-light-on-primary grid grid-cols-1 lg:grid-cols-12 items-stretch shadow-md">
+          <div className="lg:col-span-6 p-7 md:p-10 lg:p-12 flex flex-col justify-between gap-8">
+            <div className="flex flex-col gap-4">
+              <p className="font-label text-[13px] font-medium text-light-secondary-container">
+                Lusaka · Kitwe · Ndola
+              </p>
+              <h2 className="font-headline text-[28px] leading-[1.12] md:text-[38px] tracking-[-0.02em] font-bold text-white text-balance">
+                About Chembe&#39;s Cars Limited
+              </h2>
+              <p className="font-body text-[15px] leading-[1.65] text-light-on-primary-container max-w-[54ch] text-pretty">
+                Founded in Zambia by Chembe Mulila, Chembe&#39;s Cars Limited connects everyday
+                drivers, families, and corporate fleets with reliable vehicles backed by real-time
+                inventory transparency. Every car is priced clearly in Zambian Kwacha with verified
+                paperwork ready for collection or nationwide delivery.
+              </p>
+              <div className="inline-flex items-center gap-2 pt-1 text-white/90">
                 <BadgeCheck className="w-5 h-5 text-light-secondary-container shrink-0" aria-hidden="true" />
                 <span className="font-label text-[14px] font-semibold">Zambia Registered Dealer</span>
               </div>
             </div>
+
+            <div className="grid grid-cols-3 gap-4 pt-6 border-t border-white/15">
+              <div className="flex flex-col gap-0.5">
+                <span className="font-mono text-[13px] font-semibold text-light-secondary-container tabular-nums">
+                  Mon–Sat
+                </span>
+                <span className="font-body text-[12px] text-white/75">08:00–17:30</span>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <span className="font-mono text-[13px] font-semibold text-light-secondary-container tabular-nums">
+                  24/7
+                </span>
+                <span className="font-body text-[12px] text-white/75">Live yard holds</span>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <span className="font-mono text-[13px] font-semibold text-light-secondary-container">
+                  10 prov.
+                </span>
+                <span className="font-body text-[12px] text-white/75">Carrier delivery</span>
+              </div>
+            </div>
           </div>
 
-          <div className="lg:col-span-5 bg-light-primary-container rounded-xl p-5 md:p-6 border border-light-on-primary-container/20 flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-4 border-b border-light-on-primary-container/20 pb-3.5">
-              <span className="font-label text-[12px] font-semibold text-light-on-primary-container">
-                Showroom Hours
-              </span>
-              <span className="font-mono text-[12px] font-medium text-light-secondary-container tabular-nums">
-                Mon–Sat · 08:00–17:30
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-4 border-b border-light-on-primary-container/20 pb-3.5">
-              <span className="font-label text-[12px] font-semibold text-light-on-primary-container">
-                Online Reservations
-              </span>
-              <span className="font-mono text-[12px] font-medium text-light-secondary-container tabular-nums">
-                24/7 Live Sync
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <span className="font-label text-[12px] font-semibold text-light-on-primary-container">
-                Delivery Coverage
-              </span>
-              <span className="font-mono text-[12px] font-medium text-light-secondary-container">
-                All 10 Provinces
-              </span>
-            </div>
+          <div className="lg:col-span-6 relative min-h-[280px] lg:min-h-full bg-light-primary-container">
+            <SafeImage
+              src={SHOWROOM_HANDOVER_URL}
+              alt="Chembe's Cars modern sunlit handover lounge featuring a pearl-silver SUV"
+              fallbackLabel="Chembe's Cars Delivery Lounge"
+              className="absolute inset-0 w-full h-full object-cover"
+            />
           </div>
         </div>
       </section>

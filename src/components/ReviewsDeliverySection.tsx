@@ -83,15 +83,15 @@ export function ReviewsDeliverySection({
   return (
     <section
       id="delivery-reviews"
-      className="max-w-7xl w-full mx-auto px-4 md:px-6 pb-8 md:pb-12 flex flex-col gap-8 scroll-mt-20"
+      className="max-w-7xl w-full mx-auto px-4 md:px-6 pb-12 md:pb-16 flex flex-col gap-12 scroll-mt-16"
     >
       {/* 10-Province Delivery Fee Estimator */}
       {showDeliveryEstimator && deliveryInfo && (
-      <div className="rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant p-5 md:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+      <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-6 md:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
         <div className="lg:col-span-5 flex flex-col gap-2">
           <div className="flex items-center gap-2 text-light-primary">
             <Truck className="w-5 h-5 shrink-0" aria-hidden="true" />
-            <h2 className="font-headline text-[22px] md:text-[26px] leading-tight font-bold text-light-on-surface">
+            <h2 className="font-headline text-[22px] md:text-[26px] tracking-[-0.02em] leading-tight font-bold text-light-on-surface">
               Nationwide Delivery Estimator
             </h2>
           </div>

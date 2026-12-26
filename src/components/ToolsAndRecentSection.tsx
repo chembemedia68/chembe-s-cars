@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Calculator, CarFront, Clock } from 'lucide-react';
+import { ArrowLeftRight, ArrowUpRight, Calculator, CarFront, Clock } from 'lucide-react';
 import { formatMoney } from '../utils/currency';
 import type { CurrencyCode, Vehicle } from '../types/fleet';
 import { SafeImage } from './SafeImage';
@@ -51,45 +51,45 @@ export function ToolsAndRecentSection({
       : 'grid-cols-1 md:grid-cols-3';
 
   return (
-    <section className="max-w-7xl w-full mx-auto px-4 md:px-6 pb-8 md:pb-12 flex flex-col gap-6 md:gap-8">
-      {/* Recently Viewed Vehicles */}
+    <section className="max-w-7xl w-full mx-auto px-4 md:px-6 pb-12 md:pb-16 flex flex-col gap-10">
+      {/* Recently Viewed Strip */}
       {showRecentStrip && (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-4">
           <div className="flex items-center justify-between gap-4">
-            <h3 className="font-headline text-[18px] leading-6 font-semibold text-light-on-surface flex items-center gap-2">
-              <Clock className="w-4 h-4 text-light-primary shrink-0" aria-hidden="true" />
+            <h3 className="font-headline text-[18px] font-semibold text-light-on-surface flex items-center gap-2">
+              <Clock className="w-4 h-4 text-light-on-surface-variant shrink-0" aria-hidden="true" />
               <span>Recently Viewed</span>
             </h3>
             <button
               type="button"
               onClick={onClearRecent}
-              className="font-label text-[12px] font-semibold text-light-on-surface-variant hover:text-light-primary hover:underline cursor-pointer"
+              className="font-label text-[13px] font-medium text-light-on-surface-variant hover:text-light-primary hover:underline cursor-pointer"
             >
               Clear history
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {recentlyViewed.map((car) => (
               <button
                 key={car.id}
                 type="button"
                 onClick={() => onSelectVehicle(car)}
-                className="flex items-center gap-3 rounded-xl border border-light-outline-variant bg-light-surface-container-lowest p-2.5 text-left hover:border-light-primary hover:shadow-sm transition-all cursor-pointer"
+                className="group flex items-center gap-3 rounded-xl border border-light-outline-variant bg-light-surface-container-lowest p-2.5 text-left hover:border-light-primary transition-colors cursor-pointer"
               >
-                <div className="w-16 h-12 rounded-lg overflow-hidden bg-light-surface-container-low shrink-0">
+                <div className="w-20 aspect-video rounded-md overflow-hidden bg-light-surface-container-low shrink-0">
                   <SafeImage
                     src={car.image}
                     alt={car.title}
                     fallbackLabel={car.id}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
                   />
                 </div>
                 <div className="min-w-0">
                   <p className="font-title text-[13px] font-semibold text-light-on-surface truncate">
                     {car.shortTitle}
                   </p>
-                  <p className="font-mono text-[12px] font-semibold text-light-primary tabular-nums">
+                  <p className="font-mono text-[12px] font-medium text-light-primary tabular-nums mt-0.5">
                     {formatMoney(car.priceZmw, currency, exchangeRate)}
                   </p>
                 </div>
@@ -99,24 +99,35 @@ export function ToolsAndRecentSection({
         </div>
       )}
 
-      {/* Buyer & Seller Tools */}
+      {/* Buyer & Seller Tools — Clean Architectural Grid */}
       {visibleToolCount > 0 && (
-        <div className={`grid ${toolGridCols} gap-4 items-stretch`}>
+        <div
+          className={`grid ${toolGridCols} divide-y md:divide-y-0 md:divide-x divide-light-outline-variant rounded-xl bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden`}
+        >
           {showFinance && (
             <button
               type="button"
               onClick={onOpenFinance}
-              className="h-full rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-5 text-left hover:border-light-primary hover:shadow-sm transition-all flex flex-col gap-2 cursor-pointer"
+              className="group p-6 text-left hover:bg-light-surface-container-low/70 transition-colors flex flex-col justify-between gap-4 cursor-pointer"
             >
-              <div className="flex items-center gap-2.5">
-                <Calculator className="w-5 h-5 text-light-primary shrink-0" aria-hidden="true" />
-                <span className="font-headline text-[16px] font-semibold text-light-on-surface">
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-3">
+                  <Calculator className="w-5 h-5 text-light-primary shrink-0" aria-hidden="true" />
+                  <ArrowUpRight
+                    className="w-4 h-4 text-light-on-surface-variant group-hover:text-light-primary group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform"
+                    aria-hidden="true"
+                  />
+                </div>
+                <h3 className="font-headline text-[18px] font-semibold text-light-on-surface pt-1">
                   Finance Calculator
-                </span>
+                </h3>
+                <p className="font-body text-[14px] leading-relaxed text-light-on-surface-variant">
+                  Estimate monthly payments across 12–72 month terms with deposit and rate sliders.
+                </p>
               </div>
-              <p className="font-body text-[13px] leading-relaxed text-light-on-surface-variant">
-                Estimate monthly payments across 12–72 month terms with deposit and rate sliders.
-              </p>
+              <span className="font-label text-[13px] font-semibold text-light-primary group-hover:underline">
+                Calculate payments
+              </span>
             </button>
           )}
 
@@ -124,22 +135,31 @@ export function ToolsAndRecentSection({
             <button
               type="button"
               onClick={onOpenTradeIn}
-              className="h-full rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-5 text-left hover:border-light-primary hover:shadow-sm transition-all flex flex-col gap-2 cursor-pointer"
+              className="group p-6 text-left hover:bg-light-surface-container-low/70 transition-colors flex flex-col justify-between gap-4 cursor-pointer"
             >
-              <div className="flex items-center gap-2.5">
-                <ArrowLeftRight
-                  className="w-5 h-5 text-light-secondary shrink-0"
-                  aria-hidden="true"
-                />
-                <span className="font-headline text-[16px] font-semibold text-light-on-surface">
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-3">
+                  <ArrowLeftRight
+                    className="w-5 h-5 text-light-secondary shrink-0"
+                    aria-hidden="true"
+                  />
+                  <ArrowUpRight
+                    className="w-4 h-4 text-light-on-surface-variant group-hover:text-light-primary group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform"
+                    aria-hidden="true"
+                  />
+                </div>
+                <h3 className="font-headline text-[18px] font-semibold text-light-on-surface pt-1">
                   Trade-In Estimator
-                </span>
+                </h3>
+                <p className="font-body text-[14px] leading-relaxed text-light-on-surface-variant">
+                  {tradeInCreditZmw > 0
+                    ? `Credit applied: ${formatMoney(tradeInCreditZmw, currency, exchangeRate)} toward financing.`
+                    : 'Get an instant ZMW trade-in range for your current vehicle and apply it as credit.'}
+                </p>
               </div>
-              <p className="font-body text-[13px] leading-relaxed text-light-on-surface-variant">
-                {tradeInCreditZmw > 0
-                  ? `Credit applied: ${formatMoney(tradeInCreditZmw, currency, exchangeRate)} toward financing.`
-                  : 'Get an instant ZMW trade-in range for your current vehicle and apply it as credit.'}
-              </p>
+              <span className="font-label text-[13px] font-semibold text-light-primary group-hover:underline">
+                Estimate value
+              </span>
             </button>
           )}
 
@@ -147,19 +167,28 @@ export function ToolsAndRecentSection({
             <button
               type="button"
               onClick={onOpenSell}
-              className="h-full rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-5 text-left hover:border-light-primary hover:shadow-sm transition-all flex flex-col gap-2 cursor-pointer"
+              className="group p-6 text-left hover:bg-light-surface-container-low/70 transition-colors flex flex-col justify-between gap-4 cursor-pointer"
             >
-              <div className="flex items-center gap-2.5">
-                <CarFront className="w-5 h-5 text-brand-emerald shrink-0" aria-hidden="true" />
-                <span className="font-headline text-[16px] font-semibold text-light-on-surface">
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-3">
+                  <CarFront className="w-5 h-5 text-brand-emerald shrink-0" aria-hidden="true" />
+                  <ArrowUpRight
+                    className="w-4 h-4 text-light-on-surface-variant group-hover:text-light-primary group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform"
+                    aria-hidden="true"
+                  />
+                </div>
+                <h3 className="font-headline text-[18px] font-semibold text-light-on-surface pt-1">
                   Sell Your Car
-                </span>
+                </h3>
+                <p className="font-body text-[14px] leading-relaxed text-light-on-surface-variant">
+                  {userListingsCount > 0
+                    ? `Manage your ${userListingsCount} submitted listing${userListingsCount === 1 ? '' : 's'} or post another.`
+                    : 'Upload photos and publish your vehicle directly into the live fleet showcase.'}
+                </p>
               </div>
-              <p className="font-body text-[13px] leading-relaxed text-light-on-surface-variant">
-                {userListingsCount > 0
-                  ? `Manage your ${userListingsCount} submitted listing${userListingsCount === 1 ? '' : 's'} or post another.`
-                  : 'Submit your vehicle details to publish a listing directly in the fleet preview.'}
-              </p>
+              <span className="font-label text-[13px] font-semibold text-light-primary group-hover:underline">
+                List a vehicle
+              </span>
             </button>
           )}
         </div>

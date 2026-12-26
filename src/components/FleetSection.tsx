@@ -62,8 +62,8 @@ interface FleetSectionProps {
 
 const CATEGORY_OPTIONS: Array<{ value: VehicleCategory; label: string; mobileLabel: string }> = [
   { value: 'all', label: 'All Fleet', mobileLabel: 'All' },
-  { value: 'Pickup 4x4', label: 'Pickup 4x4', mobileLabel: 'Pickup 4x4' },
-  { value: 'SUV', label: 'SUV', mobileLabel: 'SUV' },
+  { value: 'Pickup 4x4', label: 'Pickup 4×4', mobileLabel: '4×4' },
+  { value: 'SUV', label: 'SUVs', mobileLabel: 'SUVs' },
 ];
 
 const YARD_OPTIONS: Array<{ value: YardLocation; label: string }> = [
@@ -125,22 +125,20 @@ export function FleetSection({
   return (
     <section
       id="fleet"
-      className="max-w-7xl w-full mx-auto px-4 md:px-6 py-8 md:py-12 flex flex-col gap-5 md:gap-7 scroll-mt-20"
+      className="max-w-7xl w-full mx-auto px-4 md:px-6 py-12 md:py-16 flex flex-col gap-6 md:gap-8 scroll-mt-16"
     >
-      {/* Section Header + Currency Toggle */}
+      {/* Editorial Section Header + Currency Segmented Toggle */}
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h2 className="font-headline text-[26px] leading-[32px] md:text-[36px] md:leading-[42px] tracking-[-0.15px] md:tracking-[-0.25px] font-bold text-light-on-surface">
-            <span className="md:hidden">Live Fleet</span>
-            <span className="hidden md:inline">Live Fleet Inventory</span>
+        <div className="flex flex-col gap-1.5">
+          <h2 className="font-headline text-[28px] leading-[1.15] md:text-[38px] tracking-[-0.02em] font-bold text-light-on-surface text-balance">
+            Live Fleet Inventory
           </h2>
-          <p className="font-body text-[14px] leading-5 md:text-[16px] md:leading-6 text-light-on-surface-variant max-w-[60ch] hidden sm:block">
-            Real-time stock from our Lusaka and Copperbelt showrooms. Filter by body style, price,
-            fuel, or save favorites.
+          <p className="font-body text-[14px] md:text-[15px] text-light-on-surface-variant max-w-[58ch]">
+            Inspected vehicles ready for viewing across Lusaka, Kitwe, and Ndola.
           </p>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-4 shrink-0">
           {showCurrencySwitcher && (
             <div
               role="group"
@@ -153,7 +151,7 @@ export function FleetSection({
                   type="button"
                   aria-pressed={currency === code}
                   onClick={() => onCurrencyChange(code)}
-                  className={`px-2.5 py-1 rounded-md font-mono text-[12px] font-semibold transition-colors cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-md font-mono text-[12px] font-semibold transition-colors cursor-pointer ${
                     currency === code
                       ? 'bg-light-surface-container-lowest text-light-primary shadow-sm'
                       : 'text-light-on-surface-variant hover:text-light-on-surface'
@@ -167,40 +165,39 @@ export function FleetSection({
 
           <span
             aria-live="polite"
-            className="font-mono text-[12px] leading-4 tracking-[0.2px] font-medium text-light-on-surface-variant tabular-nums whitespace-nowrap"
+            className="font-mono text-[12px] font-medium text-light-on-surface-variant tabular-nums whitespace-nowrap"
           >
-            <span className="sm:hidden">{vehicles.length} cars</span>
-            <span className="hidden sm:inline">
-              Showing {vehicles.length} of {totalCount}
-            </span>
+            {vehicles.length} of {totalCount} cars
           </span>
         </div>
       </div>
 
-      {/* Search & Filter Controls */}
-      <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-3 md:p-4 flex flex-col gap-3">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 md:gap-4 items-center">
+      {/* Architectural Filter Toolbar */}
+      <div className="border-y border-light-outline-variant py-4 flex flex-col gap-3">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+          {/* Search */}
           <div className="lg:col-span-4">
-            <label className="flex flex-col">
+            <label className="block">
               <span className="sr-only">Search fleet</span>
               <div className="relative flex items-center">
                 <Search
-                  className="w-[18px] h-[18px] text-light-on-surface-variant absolute left-3.5 pointer-events-none"
+                  className="w-4 h-4 text-light-on-surface-variant absolute left-3.5 pointer-events-none"
                   aria-hidden="true"
                 />
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={(e) => onSearchChange(e.target.value)}
-                  placeholder="Search Hilux, Prado, Harrier, Ford..."
-                  className="w-full rounded-lg border border-light-outline-variant bg-light-surface pl-10 pr-4 py-2.5 min-h-[42px] font-body text-[14px] text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none transition-shadow"
+                  placeholder="Search Hilux, Prado, Defender..."
+                  className="w-full rounded-lg border border-light-outline-variant bg-light-surface-container-lowest pl-10 pr-4 h-11 font-body text-[14px] text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-2 focus:ring-light-primary/15 focus:outline-none transition-shadow"
                 />
               </div>
             </label>
           </div>
 
+          {/* Segmented Category Control */}
           <div
-            className="lg:col-span-4 flex items-center gap-2 overflow-x-auto no-scrollbar"
+            className="lg:col-span-3 inline-flex items-center p-1 rounded-lg bg-light-surface-container-low border border-light-outline-variant"
             role="group"
             aria-label="Filter by vehicle category"
           >
@@ -212,10 +209,10 @@ export function FleetSection({
                   type="button"
                   aria-pressed={active}
                   onClick={() => onCategoryChange(opt.value)}
-                  className={`px-3.5 py-2 min-h-[40px] rounded-full font-label text-[12px] leading-4 tracking-[0.2px] font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-1 ${
+                  className={`flex-1 px-3 h-9 rounded-md font-label text-[13px] font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
                     active
-                      ? 'bg-light-primary text-light-on-primary'
-                      : 'border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container-low'
+                      ? 'bg-light-surface-container-lowest text-light-primary shadow-sm'
+                      : 'text-light-on-surface-variant hover:text-light-on-surface'
                   }`}
                 >
                   <span className="sm:hidden">{opt.mobileLabel}</span>
@@ -225,13 +222,14 @@ export function FleetSection({
             })}
           </div>
 
-          <div className="lg:col-span-4 grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {/* Yard, Sort & More Filters */}
+          <div className="lg:col-span-5 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             <div className="relative flex items-center">
               <select
                 value={yard}
                 onChange={(e) => onYardChange(e.target.value as YardLocation)}
                 aria-label="Filter by yard location"
-                className="w-full appearance-none rounded-lg border border-light-outline-variant bg-light-surface pl-3 pr-8 py-2.5 min-h-[42px] font-label text-[12px] font-semibold text-light-on-surface focus:border-light-primary focus:outline-none cursor-pointer"
+                className="w-full appearance-none rounded-lg border border-light-outline-variant bg-light-surface-container-lowest pl-3.5 pr-8 h-11 font-label text-[13px] font-medium text-light-on-surface focus:border-light-primary focus:outline-none cursor-pointer"
               >
                 {YARD_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -250,7 +248,7 @@ export function FleetSection({
                 value={sortBy}
                 onChange={(e) => onSortChange(e.target.value as SortOption)}
                 aria-label="Sort vehicles"
-                className="w-full appearance-none rounded-lg border border-light-outline-variant bg-light-surface pl-3 pr-8 py-2.5 min-h-[42px] font-label text-[12px] font-semibold text-light-on-surface focus:border-light-primary focus:outline-none cursor-pointer"
+                className="w-full appearance-none rounded-lg border border-light-outline-variant bg-light-surface-container-lowest pl-3.5 pr-8 h-11 font-label text-[13px] font-medium text-light-on-surface focus:border-light-primary focus:outline-none cursor-pointer"
               >
                 <option value="featured">Featured</option>
                 <option value="price-asc">Price: Low–High</option>
@@ -268,10 +266,10 @@ export function FleetSection({
               type="button"
               aria-expanded={showAdvanced}
               onClick={() => setShowAdvanced((prev) => !prev)}
-              className={`col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[42px] rounded-lg border font-label text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-3.5 h-11 rounded-lg border font-label text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 showAdvanced || activeAdvancedCount > 0
-                  ? 'bg-light-primary-container text-light-on-primary border-light-primary-container'
-                  : 'bg-light-surface text-light-on-surface border-light-outline-variant hover:bg-light-surface-container-low'
+                  ? 'bg-light-primary text-light-on-primary border-light-primary'
+                  : 'bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant hover:bg-light-surface-container-low'
               }`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -284,15 +282,15 @@ export function FleetSection({
 
         {/* Expandable Advanced Filter Row */}
         {showAdvanced && (
-          <div className="pt-3 border-t border-light-outline-variant grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+          <div className="pt-3 border-t border-light-outline-variant/80 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
             <label className="flex flex-col gap-1">
-              <span className="font-label text-[11px] font-semibold text-light-on-surface-variant">
+              <span className="font-label text-[12px] font-medium text-light-on-surface-variant">
                 Max price ({currency})
               </span>
               <select
                 value={maxPriceZmw}
                 onChange={(e) => onMaxPriceChange(Number(e.target.value))}
-                className="w-full rounded-lg border border-light-outline-variant bg-light-surface px-3 py-2 min-h-[40px] font-label text-[12px] font-semibold text-light-on-surface focus:border-light-primary focus:outline-none"
+                className="w-full rounded-lg border border-light-outline-variant bg-light-surface-container-lowest px-3 h-10 font-label text-[13px] font-medium text-light-on-surface focus:border-light-primary focus:outline-none"
               >
                 {MAX_PRICE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -303,13 +301,13 @@ export function FleetSection({
             </label>
 
             <label className="flex flex-col gap-1">
-              <span className="font-label text-[11px] font-semibold text-light-on-surface-variant">
+              <span className="font-label text-[12px] font-medium text-light-on-surface-variant">
                 Fuel type
               </span>
               <select
                 value={fuelFilter}
                 onChange={(e) => onFuelChange(e.target.value as FuelFilter)}
-                className="w-full rounded-lg border border-light-outline-variant bg-light-surface px-3 py-2 min-h-[40px] font-label text-[12px] font-semibold text-light-on-surface focus:border-light-primary focus:outline-none"
+                className="w-full rounded-lg border border-light-outline-variant bg-light-surface-container-lowest px-3 h-10 font-label text-[13px] font-medium text-light-on-surface focus:border-light-primary focus:outline-none"
               >
                 <option value="all">All fuels</option>
                 <option value="Diesel">Diesel / Bi-Turbo</option>
@@ -317,23 +315,23 @@ export function FleetSection({
               </select>
             </label>
 
-            <div className="flex items-end sm:pt-4 gap-2">
+            <div className="flex items-center gap-2">
               {showFavorites && (
                 <button
                   type="button"
                   aria-pressed={savedOnly}
                   onClick={() => onSavedOnlyChange(!savedOnly)}
-                  className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border font-label text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 h-10 rounded-lg border font-label text-[13px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                     savedOnly
                       ? 'bg-light-error-container text-light-on-error-container border-light-error/30'
-                      : 'bg-light-surface text-light-on-surface border-light-outline-variant hover:bg-light-surface-container-low'
+                      : 'bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant hover:bg-light-surface-container-low'
                   }`}
                 >
                   <Heart
                     className={`w-3.5 h-3.5 shrink-0 ${savedOnly ? 'fill-current' : ''}`}
                     aria-hidden="true"
                   />
-                  <span>Saved only ({favoriteIds.length})</span>
+                  <span>Saved ({favoriteIds.length})</span>
                 </button>
               )}
 
@@ -341,7 +339,7 @@ export function FleetSection({
                 <button
                   type="button"
                   onClick={onSaveCurrentSearch}
-                  className="inline-flex items-center gap-1 px-3 py-2 min-h-[40px] rounded-lg border border-light-outline-variant bg-light-surface text-light-on-surface font-label text-[12px] font-semibold hover:bg-light-surface-container-low whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 h-10 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-[13px] font-semibold hover:bg-light-surface-container-low whitespace-nowrap cursor-pointer"
                 >
                   <Bookmark className="w-3.5 h-3.5 text-light-primary shrink-0" aria-hidden="true" />
                   <span>Save search</span>
@@ -352,7 +350,7 @@ export function FleetSection({
                 <button
                   type="button"
                   onClick={onResetFilters}
-                  className="px-3 py-2 min-h-[40px] rounded-lg font-label text-[12px] font-semibold text-light-primary hover:underline whitespace-nowrap cursor-pointer"
+                  className="px-2.5 h-10 rounded-lg font-label text-[13px] font-semibold text-light-primary hover:underline whitespace-nowrap cursor-pointer"
                 >
                   Reset
                 </button>
@@ -362,15 +360,16 @@ export function FleetSection({
         )}
       </div>
 
-      {/* Vehicle Grid or Empty State */}
+      {/* 3-Column Showroom Vehicle Grid */}
       {vehicles.length === 0 ? (
-        <div className="rounded-xl bg-light-surface-container-low border border-light-outline-variant p-8 md:p-12 text-center flex flex-col items-center gap-3">
+        <div className="rounded-xl bg-light-surface-container-low border border-light-outline-variant p-10 md:p-14 text-center flex flex-col items-center gap-3">
           <Car className="w-9 h-9 text-light-on-surface-variant" aria-hidden="true" />
-          <h3 className="font-headline text-[18px] leading-6 font-semibold text-light-on-surface">
+          <h3 className="font-headline text-[20px] font-semibold text-light-on-surface">
             No matching vehicles in live stock
           </h3>
           <p className="font-body text-[14px] text-light-on-surface-variant max-w-md">
-            Clear your search or filters to view available cars across Lusaka, Kitwe, and Ndola.
+            Clear your search or filters to view all available vehicles across Lusaka, Kitwe, and
+            Ndola.
           </p>
           <button
             type="button"
@@ -381,7 +380,7 @@ export function FleetSection({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-6 items-stretch">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
           {vehicles.map((car) => {
             const status = getVehicleStatus(car.id);
             const isReserved = status === 'Reserved';
@@ -389,29 +388,24 @@ export function FleetSection({
             const isCompared = compareIds.includes(car.id);
             const isFavorite = favoriteIds.includes(car.id);
 
-            const badgeClasses = isConfirmed
-              ? 'bg-light-primary text-light-on-primary'
+            const statusTextClass = isConfirmed
+              ? 'text-light-primary'
               : isReserved
-              ? 'bg-light-secondary-container text-light-on-secondary-container'
-              : 'bg-light-tertiary-container text-light-on-tertiary-container';
-
-            const dotClasses = isConfirmed
-              ? 'bg-light-secondary-container'
-              : isReserved
-              ? 'bg-light-secondary'
-              : 'bg-brand-emerald';
+              ? 'text-light-secondary'
+              : 'text-light-tertiary';
 
             return (
               <article
                 key={car.id}
-                className="group h-full rounded-xl bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden shadow-sm hover:shadow-md transition-shadow duration-150 flex flex-col justify-between"
+                className="group h-full rounded-xl bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg flex flex-col"
               >
+                {/* Clean Unobstructed 16:9 Photograph */}
                 <div className="relative aspect-video w-full bg-light-surface-container-low overflow-hidden">
                   <button
                     type="button"
                     onClick={() => onSelectVehicle(car)}
                     aria-label={`View full details for ${car.title}`}
-                    className="w-full h-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-light-primary"
+                    className="w-full h-full block cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-light-primary"
                   >
                     <SafeImage
                       src={car.image}
@@ -421,28 +415,14 @@ export function FleetSection({
                     />
                   </button>
 
-                  <span
-                    className={`pointer-events-none absolute top-2.5 left-2.5 md:top-3 md:left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full ${badgeClasses} font-label text-[12px] leading-4 tracking-[0.2px] font-semibold`}
-                  >
-                    <span
-                      className={`w-2 h-2 rounded-full ${dotClasses} shrink-0`}
-                      aria-hidden="true"
-                    />
-                    <span>
-                      {car.isUserListing ? 'Seller Listing' : status} · {car.yard}
-                    </span>
-                  </span>
-
-                  <div className="absolute top-2.5 right-2.5 md:top-3 md:right-3 flex items-center gap-1.5">
+                  {/* Minimal functional overlay controls only (zero status pills over hood) */}
+                  <div className="absolute top-3 right-3 flex items-center gap-1.5">
                     {(car.galleryImages?.length ?? 0) > 0 && (
-                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-light-scrim/70 text-white font-mono text-[11px] font-medium tabular-nums">
+                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#071225]/70 backdrop-blur-sm text-white font-mono text-[11px] font-medium tabular-nums">
                         <Images className="w-3 h-3" aria-hidden="true" />
                         <span>{1 + (car.galleryImages?.length ?? 0)}</span>
                       </span>
                     )}
-                    <span className="px-2.5 py-1 rounded-full bg-light-surface-container-lowest/90 text-light-on-surface font-mono text-[12px] leading-4 tracking-[0.2px] font-medium tabular-nums">
-                      {car.id}
-                    </span>
                     {showFavorites && (
                       <button
                         type="button"
@@ -453,10 +433,10 @@ export function FleetSection({
                             : `Save ${car.title} to watchlist`
                         }
                         onClick={() => onToggleFavorite(car)}
-                        className={`inline-flex items-center justify-center w-8 h-8 rounded-full border transition-colors cursor-pointer ${
+                        className={`inline-flex items-center justify-center w-8 h-8 rounded-full backdrop-blur-sm transition-colors cursor-pointer ${
                           isFavorite
-                            ? 'bg-light-error text-white border-light-error'
-                            : 'bg-light-surface-container-lowest/90 text-light-on-surface border-light-outline-variant hover:text-light-error'
+                            ? 'bg-light-error text-white'
+                            : 'bg-white/90 text-light-on-surface hover:text-light-error'
                         }`}
                       >
                         <Heart
@@ -468,16 +448,22 @@ export function FleetSection({
                   </div>
                 </div>
 
-                <div className="p-4 md:p-6 flex flex-col gap-3 md:gap-4 flex-1 justify-between">
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-start justify-between gap-3">
-                      <button
-                        type="button"
-                        onClick={() => onSelectVehicle(car)}
-                        className="text-left font-title text-[16px] md:text-[18px] leading-snug font-semibold text-light-on-surface hover:text-light-primary transition-colors cursor-pointer"
-                      >
-                        {car.title}
-                      </button>
+                {/* Card Body — Zero-Pill Typography & Tabular Figures */}
+                <div className="p-5 flex flex-col gap-3 flex-1 justify-between">
+                  <div className="flex flex-col gap-1.5">
+                    {/* Quiet unboxed metadata line */}
+                    <div className="flex items-center justify-between gap-2 text-[12px]">
+                      <div className="flex items-center gap-1.5 min-w-0 truncate">
+                        <span className={`font-semibold ${statusTextClass}`}>
+                          {car.isUserListing ? 'Seller listing' : status}
+                        </span>
+                        <span className="text-light-outline" aria-hidden="true">·</span>
+                        <span className="text-light-on-surface-variant">{car.yard}</span>
+                        <span className="text-light-outline" aria-hidden="true">·</span>
+                        <span className="font-mono text-light-on-surface-variant tabular-nums">
+                          {car.id}
+                        </span>
+                      </div>
 
                       {showCompare && (
                         <button
@@ -489,10 +475,10 @@ export function FleetSection({
                               : `Add ${car.title} to comparison`
                           }
                           onClick={() => onToggleCompare(car)}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 min-h-[32px] rounded-lg border font-label text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
+                          className={`inline-flex items-center gap-1 font-label text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                             isCompared
-                              ? 'bg-light-primary-container text-light-on-primary border-light-primary-container'
-                              : 'bg-light-surface text-light-on-surface-variant border-light-outline-variant hover:border-light-primary hover:text-light-primary'
+                              ? 'text-light-primary underline underline-offset-4'
+                              : 'text-light-on-surface-variant hover:text-light-primary'
                           }`}
                         >
                           {isCompared ? (
@@ -504,76 +490,87 @@ export function FleetSection({
                         </button>
                       )}
                     </div>
-                    <p className="font-body text-[14px] leading-5 text-light-on-surface-variant">
-                      {car.specs}
+
+                    <button
+                      type="button"
+                      onClick={() => onSelectVehicle(car)}
+                      className="text-left font-headline text-[18px] leading-snug font-semibold text-light-on-surface hover:text-light-primary transition-colors cursor-pointer"
+                    >
+                      {car.title}
+                    </button>
+
+                    <p className="font-body text-[13px] leading-5 text-light-on-surface-variant">
+                      {car.shortSpecs || car.specs}
                     </p>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-light-outline-variant">
-                    <span className="font-mono text-[15px] md:text-[16px] leading-5 font-semibold text-light-primary tabular-nums">
-                      {formatMoney(car.priceZmw, currency, exchangeRate)}
-                    </span>
-                    <span className="font-mono text-[12px] leading-4 tracking-[0.2px] font-medium text-light-on-surface-variant tabular-nums">
-                      {formatKm(car.mileageKm)}
-                    </span>
-                  </div>
+                  <div className="flex flex-col gap-3 mt-1">
+                    <div className="flex items-baseline justify-between gap-2 pt-3 border-t border-light-outline-variant">
+                      <span className="font-mono text-[16px] font-semibold text-light-primary tabular-nums">
+                        {formatMoney(car.priceZmw, currency, exchangeRate)}
+                      </span>
+                      <span className="font-mono text-[12px] font-medium text-light-on-surface-variant tabular-nums">
+                        {formatKm(car.mileageKm)}
+                      </span>
+                    </div>
 
-                  <footer className="pt-0.5 flex flex-wrap sm:flex-nowrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={isConfirmed}
-                      onClick={() => onToggleReserve(car)}
-                      className={`flex-1 min-w-[130px] inline-flex items-center justify-center px-3.5 py-2.5 min-h-[44px] rounded-lg font-label text-[13px] md:text-[14px] font-semibold transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-1 ${
-                        isConfirmed
-                          ? 'bg-light-surface-container text-light-on-surface-variant cursor-not-allowed'
-                          : isReserved
-                          ? 'bg-light-secondary-container text-light-on-secondary-container hover:bg-brand-gold cursor-pointer'
-                          : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container cursor-pointer'
-                      }`}
-                    >
-                      {isConfirmed
-                        ? 'Hold Confirmed'
-                        : isReserved
-                        ? 'Reserved'
-                        : 'Reserve Now'}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => onRequestTestDrive(car)}
-                      className="inline-flex items-center justify-center px-3.5 py-2.5 min-h-[44px] rounded-lg border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-[13px] md:text-[14px] font-semibold hover:bg-light-surface-container-low transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-1"
-                    >
-                      Test Drive
-                    </button>
-
-                    <a
-                      href={`https://wa.me/260767486515?text=${encodeURIComponent(
-                        `Hello Chembe's Cars, I'm interested in the ${car.title} (${car.id}) in ${car.yard} listed at ${formatMoney(
-                          car.priceZmw,
-                          currency,
-                          exchangeRate
-                        )}.`
-                      )}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`Chat on WhatsApp about ${car.title}`}
-                      title="Ask on WhatsApp"
-                      className="inline-flex items-center justify-center w-11 h-11 rounded-lg bg-[#25D366] text-[#0b2a14] hover:brightness-95 transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
-                    >
-                      <MessageCircle className="w-[18px] h-[18px]" aria-hidden="true" />
-                    </a>
-
-                    {car.isUserListing && (
+                    <footer className="flex items-center gap-2">
                       <button
                         type="button"
-                        aria-label={`Delete your listing ${car.title}`}
-                        onClick={() => onDeleteUserListing(car.id)}
-                        className="inline-flex items-center justify-center w-11 h-11 rounded-lg border border-light-outline-variant text-light-error hover:bg-light-error-container/40 transition-colors cursor-pointer shrink-0"
+                        disabled={isConfirmed}
+                        onClick={() => onToggleReserve(car)}
+                        className={`flex-1 inline-flex items-center justify-center px-3.5 h-10 rounded-lg font-label text-[13px] font-semibold transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
+                          isConfirmed
+                            ? 'bg-light-surface-container text-light-on-surface-variant cursor-not-allowed'
+                            : isReserved
+                            ? 'bg-light-secondary-container text-light-on-secondary-container hover:bg-[#FFC645] cursor-pointer'
+                            : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container cursor-pointer'
+                        }`}
                       >
-                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        {isConfirmed
+                          ? 'Confirmed'
+                          : isReserved
+                          ? 'Reserved'
+                          : 'Reserve Now'}
                       </button>
-                    )}
-                  </footer>
+
+                      <button
+                        type="button"
+                        onClick={() => onRequestTestDrive(car)}
+                        className="inline-flex items-center justify-center px-3 h-10 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-[13px] font-semibold hover:bg-light-surface-container-low transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                      >
+                        Test Drive
+                      </button>
+
+                      <a
+                        href={`https://wa.me/260767486515?text=${encodeURIComponent(
+                          `Hello Chembe's Cars, I'm interested in the ${car.title} (${car.id}) in ${car.yard} listed at ${formatMoney(
+                            car.priceZmw,
+                            currency,
+                            exchangeRate
+                          )}.`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Chat on WhatsApp about ${car.title}`}
+                        title="Ask on WhatsApp"
+                        className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-[#E7F8EE] text-[#0B6B3A] border border-[#CBEED9] hover:bg-[#25D366] hover:text-[#082411] hover:border-[#25D366] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                      >
+                        <MessageCircle className="w-[17px] h-[17px]" aria-hidden="true" />
+                      </a>
+
+                      {car.isUserListing && (
+                        <button
+                          type="button"
+                          aria-label={`Delete your listing ${car.title}`}
+                          onClick={() => onDeleteUserListing(car.id)}
+                          className="inline-flex items-center justify-center w-10 h-10 rounded-lg border border-light-outline-variant text-light-error hover:bg-light-error-container/40 transition-colors cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      )}
+                    </footer>
+                  </div>
                 </div>
               </article>
             );

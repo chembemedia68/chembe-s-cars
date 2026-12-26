@@ -1,7 +1,5 @@
-import { ShoppingCart, User } from 'lucide-react';
-import { BRAND_LOGO_URL } from '../data/fleetData';
+import { ShoppingBag, User } from 'lucide-react';
 import type { PublicUser } from '../types/fleet';
-import { SafeImage } from './SafeImage';
 
 interface HeaderProps {
   reservedCount: number;
@@ -13,7 +11,7 @@ interface HeaderProps {
 
 const NAV_ITEMS = [
   { id: 'fleet', label: 'Fleet', href: '#fleet' },
-  { id: 'why-chembes-cars', label: "Why Chembe's Cars", href: '#why-chembes-cars' },
+  { id: 'why-chembes-cars', label: 'Why Us', href: '#why-chembes-cars' },
   { id: 'about', label: 'About', href: '#about' },
   { id: 'contact', label: 'Contact', href: '#contact' },
 ];
@@ -27,32 +25,24 @@ export function Header({
 }: HeaderProps) {
   return (
     <>
-      {/* Primary Header & Navigation */}
-      <header className="sticky top-0 z-30 bg-light-surface-container-lowest/95 backdrop-blur-sm border-b border-light-outline-variant">
-        <div className="max-w-7xl mx-auto px-4 md:px-6 py-2.5 md:py-3.5 flex items-center justify-between gap-3 md:gap-8">
+      <header className="sticky top-0 z-30 bg-light-surface-container-lowest/95 backdrop-blur-md border-b border-light-outline-variant">
+        <div className="max-w-7xl mx-auto px-4 md:px-6 h-16 flex items-center justify-between gap-4 lg:gap-8">
+          {/* Zone 1: Uploaded Chembe's Cars Logo */}
           <a
             href="#top"
-            className="flex items-center gap-2 md:gap-3 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary rounded-lg"
+            className="inline-flex items-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary rounded-md"
           >
-            <SafeImage
-              src={BRAND_LOGO_URL}
-              alt="Chembe's Cars Zambia Marketplace Logo"
-              variant="logo"
-              className="h-9 w-auto md:h-12 object-contain shrink-0"
+            <img
+              src="/assets/aistudio/c9c73a36-96dc-4a14-80dc-987914c85b42_4fb4c84c.png"
+              alt="Chembe's Cars"
+              className="h-11 sm:h-[52px] w-auto object-contain shrink-0 mix-blend-multiply"
             />
-            <div className="flex flex-col">
-              <span className="font-title text-[16px] leading-tight font-semibold text-light-primary whitespace-nowrap">
-                Chembe&#39;s Cars
-              </span>
-              <span className="font-label text-[12px] leading-4 font-semibold text-light-on-surface-variant hidden md:block whitespace-nowrap">
-                Zambia Marketplace
-              </span>
-            </div>
           </a>
 
+          {/* Zone 2: Concise single-line navigation links */}
           <nav
             aria-label="Primary navigation"
-            className="hidden lg:flex items-center gap-8"
+            className="hidden md:flex items-center gap-7 lg:gap-8"
           >
             {NAV_ITEMS.map((item) => {
               const isActive = activeSection === item.id;
@@ -60,8 +50,10 @@ export function Header({
                 <a
                   key={item.id}
                   href={item.href}
-                  className={`font-label text-[14px] leading-5 tracking-[0.1px] font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 underline-offset-4 hover:text-light-primary hover:underline ${
-                    isActive ? 'text-light-primary underline' : 'text-light-on-surface'
+                  className={`font-label text-[14px] leading-5 font-medium transition-colors duration-150 whitespace-nowrap shrink-0 underline-offset-[6px] hover:text-light-primary ${
+                    isActive
+                      ? 'text-light-primary font-semibold underline decoration-light-secondary-container decoration-2'
+                      : 'text-light-on-surface-variant'
                   }`}
                 >
                   {item.label}
@@ -70,46 +62,51 @@ export function Header({
             })}
           </nav>
 
+          {/* Zone 3: Actions */}
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onOpenCart}
               aria-label={`Open reserved vehicles bag (${reservedCount} reserved)`}
-              className="relative inline-flex items-center justify-center gap-2 w-10 h-10 md:w-auto md:h-auto md:px-4 md:py-2 md:min-h-[44px] rounded-lg border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-[14px] font-semibold hover:bg-light-surface-container-low transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
+              className="relative inline-flex items-center justify-center gap-2 w-10 h-10 sm:w-auto sm:h-10 sm:px-3.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-[13px] font-semibold hover:bg-light-surface-container-low transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
             >
-              <ShoppingCart className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
-              <span className="hidden md:inline">Reserved</span>
-              <span
-                aria-live="polite"
-                className="absolute -top-1.5 -right-1.5 md:static inline-flex items-center justify-center min-w-[18px] h-[18px] md:min-w-6 md:h-6 px-1 md:px-1.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-[11px] md:text-[12px] font-semibold tabular-nums"
-              >
-                {reservedCount}
-              </span>
+              <ShoppingBag className="w-4 h-4 shrink-0 text-light-primary" aria-hidden="true" />
+              <span className="hidden sm:inline">Reserved</span>
+              {reservedCount > 0 ? (
+                <span
+                  aria-live="polite"
+                  className="absolute -top-1.5 -right-1.5 sm:static inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-light-secondary-container text-light-on-secondary-container font-mono text-[11px] font-semibold tabular-nums"
+                >
+                  {reservedCount}
+                </span>
+              ) : (
+                <span
+                  aria-live="polite"
+                  className="hidden sm:inline font-mono text-[12px] text-light-on-surface-variant tabular-nums"
+                >
+                  0
+                </span>
+              )}
             </button>
 
             <button
               type="button"
               onClick={() => onOpenAuth('signin')}
-              className="inline-flex items-center justify-center gap-1.5 md:gap-2 px-3 md:px-5 py-2 min-h-[40px] md:min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label text-[12px] md:text-[14px] font-semibold transition-colors duration-150 hover:bg-light-primary-container whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 h-10 rounded-lg bg-light-primary text-light-on-primary font-label text-[13px] font-semibold transition-colors duration-150 hover:bg-light-primary-container whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
             >
-              <User className="w-4 h-4 md:w-[18px] md:h-[18px] shrink-0" aria-hidden="true" />
-              <span className="max-w-[96px] md:max-w-[140px] truncate">
-                {currentUser ? currentUser.name : (
-                  <>
-                    <span className="md:hidden">Sign In</span>
-                    <span className="hidden md:inline">Sign In / Sign Up</span>
-                  </>
-                )}
+              <User className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="max-w-[96px] sm:max-w-[140px] truncate">
+                {currentUser ? currentUser.name : 'Sign In'}
               </span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* Mobile & Tablet Quick Section Nav */}
+      {/* Mobile Section Strip (compact single row, under 15% sticky budget combined) */}
       <nav
         aria-label="Section navigation"
-        className="lg:hidden bg-light-surface-container-lowest border-b border-light-outline-variant px-4 py-2 flex items-center justify-between gap-4 overflow-x-auto no-scrollbar"
+        className="md:hidden bg-light-surface-container-lowest border-b border-light-outline-variant px-4 py-2 flex items-center justify-between gap-4 overflow-x-auto no-scrollbar"
       >
         {NAV_ITEMS.map((item) => {
           const isActive = activeSection === item.id;
@@ -118,7 +115,9 @@ export function Header({
               key={item.id}
               href={item.href}
               className={`font-label text-[12px] leading-4 font-semibold shrink-0 whitespace-nowrap py-0.5 transition-colors ${
-                isActive ? 'text-light-primary underline underline-offset-4' : 'text-light-on-surface-variant hover:text-light-primary'
+                isActive
+                  ? 'text-light-primary underline underline-offset-4 decoration-light-secondary-container decoration-2'
+                  : 'text-light-on-surface-variant hover:text-light-primary'
               }`}
             >
               {item.label}

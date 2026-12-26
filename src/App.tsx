@@ -18,6 +18,7 @@ import { ToolsAndRecentSection } from './components/ToolsAndRecentSection';
 import { TradeInModal } from './components/TradeInModal';
 import { VehicleDetailModal } from './components/VehicleDetailModal';
 import { INITIAL_FLEET } from './data/fleetData';
+import { healSeededVehicleImages, hydrateFleetFromRemote } from './utils/fleetHydration';
 import { supabase } from './supabaseClient';
 import { deleteAppFile, isStoragePath } from './lib/supabaseStorage';
 import {
@@ -188,22 +189,11 @@ function normalizeCurrentUser(raw: unknown, accounts: UserAccount[]): PublicUser
 function loadInitialFleet(): Vehicle[] {
   const storedFleet = readStorage<Vehicle[] | null>(STORAGE_KEYS.fleet, null);
   if (Array.isArray(storedFleet)) {
-    const existingIds = new Set(storedFleet.map((v) => v.id));
-    const missingSeedVehicles = INITIAL_FLEET.filter((v) => !existingIds.has(v.id));
-    // Refresh static local image URLs on seeded vehicles that don't use Storage/external uploads
-    const seedMap = new Map(INITIAL_FLEET.map((v) => [v.id, v]));
-    const refreshed = storedFleet.map((v) => {
-      const seed = seedMap.get(v.id);
-      if (seed && !isStoragePath(v.image) && v.image.startsWith('/assets/')) {
-        return { ...v, image: seed.image };
-      }
-      return v;
-    });
-    return missingSeedVehicles.length > 0 ? [...refreshed, ...missingSeedVehicles] : refreshed;
+    return hydrateFleetFromRemote(storedFleet, INITIAL_FLEET);
   }
   const legacyUserListings = readStorage<Vehicle[]>(STORAGE_KEYS.userListings, []);
   if (Array.isArray(legacyUserListings) && legacyUserListings.length > 0) {
-    return [...INITIAL_FLEET, ...legacyUserListings];
+    return healSeededVehicleImages([...INITIAL_FLEET, ...legacyUserListings], INITIAL_FLEET);
   }
   return INITIAL_FLEET;
 }
@@ -512,7 +502,9 @@ export default function App() {
           return;
         }
         if (payload.settings) setSettings(payload.settings);
-        if (payload.vehicles && payload.vehicles.length > 0) setVehicles(payload.vehicles);
+        if (payload.vehicles && payload.vehicles.length > 0) {
+          setVehicles(hydrateFleetFromRemote(payload.vehicles, INITIAL_FLEET));
+        }
         if (payload.deliveryRates && payload.deliveryRates.length > 0) {
           setDeliveryRates(payload.deliveryRates);
         }
@@ -2051,11 +2043,11 @@ export default function App() {
         rel="noopener noreferrer"
         aria-label="Chat with Chembe's Cars on WhatsApp"
         title="Chat on WhatsApp"
-        className={`fixed right-4 z-30 w-12 h-12 rounded-full bg-[#25D366] text-[#0b2a14] shadow-lg hover:scale-105 hover:brightness-95 transition-all inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
+        className={`fixed right-4 md:right-6 z-20 w-12 h-12 rounded-full bg-[#0B6B3A] text-white shadow-lg border border-white/20 hover:bg-[#25D366] hover:text-[#082411] hover:scale-105 transition-all inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
           settings.compareVehicles && compareVehicles.length > 0 ? 'bottom-20 md:bottom-24' : 'bottom-5'
         }`}
       >
-        <MessageCircle className="w-6 h-6" aria-hidden="true" />
+        <MessageCircle className="w-5 h-5" aria-hidden="true" />
       </a>
 
       {/* Transient Action Confirmation Toast */}

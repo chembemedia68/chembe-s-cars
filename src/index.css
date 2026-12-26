@@ -1,63 +1,63 @@
 @import "tailwindcss";
 
 @theme {
-  --color-brand-navy: #0D2B6B;
-  --color-brand-gold: #E8A300;
-  --color-brand-emerald: #007A33;
+  --color-brand-navy: #0B1F44;
+  --color-brand-gold: #D99B00;
+  --color-brand-emerald: #0B6B3A;
 
-  --color-light-primary: #001748;
+  --color-light-primary: #0B1F44;
   --color-light-on-primary: #FFFFFF;
-  --color-light-primary-container: #0D2B6B;
-  --color-light-on-primary-container: #DBE1FF;
+  --color-light-primary-container: #173468;
+  --color-light-on-primary-container: #D8E2F5;
 
-  --color-light-secondary: #7E5700;
+  --color-light-secondary: #8A6100;
   --color-light-on-secondary: #FFFFFF;
-  --color-light-secondary-container: #FFB623;
-  --color-light-on-secondary-container: #281900;
+  --color-light-secondary-container: #F5B82E;
+  --color-light-on-secondary-container: #241800;
 
-  --color-light-tertiary: #005320;
+  --color-light-tertiary: #0B6B3A;
   --color-light-on-tertiary: #FFFFFF;
-  --color-light-tertiary-container: #C6FFC8;
-  --color-light-on-tertiary-container: #002109;
+  --color-light-tertiary-container: #E3F4EA;
+  --color-light-on-tertiary-container: #06391F;
 
-  --color-light-error: #BA1A1A;
+  --color-light-error: #B42318;
   --color-light-on-error: #FFFFFF;
-  --color-light-error-container: #FFDAD5;
-  --color-light-on-error-container: #930009;
+  --color-light-error-container: #FEE4E2;
+  --color-light-on-error-container: #7A1710;
 
-  --color-light-background: #F9F9FF;
-  --color-light-on-background: #141C28;
-  --color-light-surface: #F9F9FF;
-  --color-light-surface-dim: #D2DAEC;
-  --color-light-surface-bright: #F9F9FF;
+  --color-light-background: #F6F7FA;
+  --color-light-on-background: #101828;
+  --color-light-surface: #F6F7FA;
+  --color-light-surface-dim: #E6E9F0;
+  --color-light-surface-bright: #FFFFFF;
   --color-light-surface-container-lowest: #FFFFFF;
-  --color-light-surface-container-low: #F0F3FF;
-  --color-light-surface-container: #E7EEFF;
-  --color-light-surface-container-high: #E1E8FA;
-  --color-light-surface-container-highest: #DBE3F4;
-  --color-light-on-surface: #141C28;
-  --color-light-surface-variant: #E1E2EE;
-  --color-light-on-surface-variant: #444650;
-  --color-light-outline: #757681;
-  --color-light-outline-variant: #C5C6D2;
-  --color-light-inverse-surface: #29313E;
-  --color-light-inverse-on-surface: #EBF1FF;
-  --color-light-inverse-primary: #B3C5FF;
-  --color-light-shadow: #000000;
-  --color-light-scrim: #000000;
+  --color-light-surface-container-low: #F0F2F7;
+  --color-light-surface-container: #E8ECF3;
+  --color-light-surface-container-high: #DEE3EC;
+  --color-light-surface-container-highest: #D4DBE6;
+  --color-light-on-surface: #101828;
+  --color-light-surface-variant: #ECEFF5;
+  --color-light-on-surface-variant: #4A5568;
+  --color-light-outline: #7C8798;
+  --color-light-outline-variant: #E1E6EE;
+  --color-light-inverse-surface: #0E1729;
+  --color-light-inverse-on-surface: #F1F5FB;
+  --color-light-inverse-primary: #AFC4EE;
+  --color-light-shadow: #0B1F44;
+  --color-light-scrim: #071225;
 
-  --font-display: "Instrument Sans", system-ui, sans-serif;
-  --font-headline: "Instrument Sans", system-ui, sans-serif;
-  --font-title: "Instrument Sans", system-ui, sans-serif;
-  --font-body: "Alata", system-ui, sans-serif;
-  --font-label: "Instrument Sans", system-ui, sans-serif;
+  --font-display: "Outfit", system-ui, sans-serif;
+  --font-headline: "Outfit", system-ui, sans-serif;
+  --font-title: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-body: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-label: "Plus Jakarta Sans", system-ui, sans-serif;
   --font-mono: "Red Hat Mono", ui-monospace, monospace;
 
   --radius-sm: 4px;
   --radius-default: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
-  --radius-xl: 24px;
+  --radius-xl: 20px;
 }
 
 @layer base {
@@ -68,10 +68,11 @@
 
   body {
     margin: 0;
-    background-color: #F9F9FF;
-    color: #141C28;
-    font-family: "Alata", system-ui, sans-serif;
+    background-color: #F6F7FA;
+    color: #101828;
+    font-family: "Plus Jakarta Sans", system-ui, sans-serif;
     overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
   }
 
   @media (prefers-reduced-motion: reduce) {

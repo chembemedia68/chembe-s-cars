@@ -1,4 +1,10 @@
 import type { Vehicle } from '../types/fleet';
+import heroShowroomImg from '../assets/images/hero_showroom_lusaka_1798318573153.jpg';
+import showroomHandoverImg from '../assets/images/showroom_handover_zm_1798318575072.jpg';
+import hiluxImg from '../assets/images/hilux_gd6_zm_1798318573522.jpg';
+import pradoImg from '../assets/images/prado_txl_zm_1798318574228.jpg';
+import harrierImg from '../assets/images/harrier_hybrid_zm_1798318577257.jpg';
+import rangerImg from '../assets/images/ranger_wildtrak_zm_1798318575355.jpg';
 import fortunerImg from '../assets/images/toyota_fortuner_zm_1797729572240.jpg';
 import rav4Img from '../assets/images/toyota_rav4_zm_1797729571262.jpg';
 import isuzuDmaxImg from '../assets/images/isuzu_dmax_zm_1797729570728.jpg';
@@ -10,11 +16,8 @@ import corollaCrossImg from '../assets/images/corolla_cross_zm_1797729587781.jpg
 import defenderImg from '../assets/images/defender_110_zm_1797729588673.jpg';
 import everestImg from '../assets/images/ford_everest_zm_1797729585510.jpg';
 
-export const BRAND_LOGO_URL =
-  'https://lh3.googleusercontent.com/aida/ALJJyrCR7bqtlr25wsaXJqzW-glHZk-7HQW6afAHoCbgHZ88ybqlZawnr6dPLE6H5awbP7ZTvNBm4XOhacRZo94Iu-WPQamdfMqFkUyYTjsUMbyaVw728l778nc4iJ0RnKNqSpRjSDyQ7MhvjAaiN91CEr16uslToXVPNCPu0kckq5oFU5OxjW2XBVKGgkyH0b9TsWJ_1Fq5bGOCLCQtSUwr1kKWXX5LRWlxGE37sNj9EcBV2IeOM6WUvcxrAg';
-
-export const HERO_SHOWROOM_URL =
-  'https://lh3.googleusercontent.com/aida/ALJJyrDeR6wzhaG9Mtf9TnQ5ApFMMQR5uEtZpfSbkmwgSetFKWJeHK2JJk6rrJax6GUGhg0q3nESnpAFDW8oQG7QyEOkRAGCW8JOBfFGBLSYBCdPzFFOphPhbrdGX6TIEtsdqU-GgoyeijZipOJylu1SsXhEcPSCog4BYMU9O3QJLn9wzIaflnjFNsiDUdavcn69H6gzQ1cSaV-HruhdN-Rv0YKHAfANd5FnzqvAgzL0YHUvEk0SxwsXbg';
+export const HERO_SHOWROOM_URL = heroShowroomImg;
+export const SHOWROOM_HANDOVER_URL = showroomHandoverImg;
 
 export const INITIAL_FLEET: Vehicle[] = [
   {
@@ -37,8 +40,7 @@ export const INITIAL_FLEET: Vehicle[] = [
     engine: '2.8L 1GD-FTV',
     color: 'Glacier White',
     seats: 5,
-    image:
-      'https://lh3.googleusercontent.com/aida/ALJJyrAKZRnRIwG2l62q8zWwRJz9LZqlqJxHrFxDQyQx3r5x9t1JIwhRvH77dQ_jQ7MpMoHwMiqACscgcThpF93Mu6PU-2dOItNJ6-jpbujZNAmaK6qLGOb1LLjN0rggnWC5zIiqr5PUs2C6zfiXkEEfCs4T08QJEZXreASUEmsy_jFzi9r-Nbpk5qMFLqYaCZm8LePnabtVEZzyGZ_acfPP9R2QiIGH7UXOxC8Mcw75C6UM_Zw',
+    image: hiluxImg,
     description:
       'Built for both Great East Road commuting and up-country highway runs. Fully inspected GD-6 Raider double cab with rear diff lock, tow bar, and clean service history.',
     inspectionHighlights: [
@@ -73,8 +75,7 @@ export const INITIAL_FLEET: Vehicle[] = [
     engine: '2.8L D-4D',
     color: 'Pearl White',
     seats: 7,
-    image:
-      'https://lh3.googleusercontent.com/aida/ALJJyrB7V3uFCddIzDAT2iVeXXP1kO79F-nB-IHdbjtc3zKDuDRsZQ52BLjzuDqi1nUp77SuSN9BmGcVKkp_kZJO5alwSqKdEqyCT4j-c09C3wyecpF2ftbr1xzd1B2oAknrdP5xArKmz9_IEL36HxBIPAadJERtpElpmUeLi650bu6oIiErpHTPQJ-CmxFiTW6i0SjmHyRG8PG1SQ1mjEtblTCTqnL6e6eqT_d2-1jjwvWeleCW',
+    image: pradoImg,
     description:
       'Executive 7-seater Prado TX-L tailored for family comfort and diplomatic or corporate travel across Zambia. Features leather trim, electric sunroof, and dual-zone climate control.',
     inspectionHighlights: [
@@ -109,8 +110,7 @@ export const INITIAL_FLEET: Vehicle[] = [
     engine: '2.5L Dynamic Force Hybrid',
     color: 'Graphite Metallic',
     seats: 5,
-    image:
-      'https://lh3.googleusercontent.com/aida/ALJJyrCifrAjhMXdTi1aO009S4WV7xSsUJguVf1O8MJFSKIpGuXcn6sfjUPIdW0Voc77O2PgrbrgDtmV0b9Z_ke0tu9KEd-vHsVeNkqODNiq7My8wSA5H9e4dqHOqHIoxJhYYmP4I8vsAhrTZXi187YAfBlZ2mFsAvTs2FtuQNYE0UhaVP1lS8DVhoYNyddHFSmQUIzRXznb_ymFpQVYUBqj33CFM-8bIWpK18YwWdx6IVPCmlqwa4I',
+    image: harrierImg,
     description:
       'Refined city SUV with impressive fuel economy for Kitwe and Copperbelt daily driving. Verified hybrid battery health report, leather interior, and panoramic safety suite.',
     inspectionHighlights: [
@@ -145,8 +145,7 @@ export const INITIAL_FLEET: Vehicle[] = [
     engine: '2.0L Bi-Turbo EcoBlue',
     color: 'Carbonized Grey',
     seats: 5,
-    image:
-      'https://lh3.googleusercontent.com/aida/ALJJyrA15NOhgV_SH8X6Ip2LKYieB4DSDt-7TtGLqDlaYcrXkRQDnFj-oq6y63C01lH-YQKhck9E0JvEfBcqO8PbSd3GJvtCOLLQvZAAvPGQrCER1KFEfS1NEn4UfmNF-hlp71fwtyrQdvk9i_v4uKSp9tBkzaYnNJbKqXSagPM_VG2WqSv7ugfCuJM9pX5LuIfkIrMI01G7cYQEdXB6MsooK5XCFoIt5iCocT6fewMGjVGHJiAxZQ',
+    image: rangerImg,
     description:
       'Mine-site ready and highway poised. This Wildtrak combines 2.0L Bi-Turbo torque with a smooth 10-speed gearbox, roller shutter bed cover, and signature orange-stitched interior.',
     inspectionHighlights: [
