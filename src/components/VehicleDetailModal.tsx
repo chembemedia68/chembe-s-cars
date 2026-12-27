@@ -10,6 +10,7 @@ import {
   Gauge,
   Heart,
   Link2,
+  Loader2,
   MapPin,
   MessageCircle,
   Scale,
@@ -18,6 +19,8 @@ import {
   X,
 } from 'lucide-react';
 import { formatKm, formatMoney } from '../utils/currency';
+import { buildVehicleWhatsappUrl } from '../utils/specSheetData';
+import { downloadVehicleSpecSheetPdf } from '../utils/specSheetPdf';
 import type { CurrencyCode, Vehicle, VehicleStatus } from '../types/fleet';
 import { FinanceCalculator } from './FinanceCalculator';
 import { SafeImage } from './SafeImage';
@@ -63,10 +66,12 @@ export function VehicleDetailModal({
 }: VehicleDetailModalProps) {
   const [activeTab, setActiveTab] = useState<'overview' | 'finance'>('overview');
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   useEffect(() => {
     setActiveTab('overview');
     setActivePhotoIndex(0);
+    setIsExportingPdf(false);
   }, [vehicle?.id, showFinance]);
 
   if (!vehicle) return null;
@@ -76,13 +81,7 @@ export function VehicleDetailModal({
     ...(vehicle.galleryImages ?? []).filter((p) => p && p !== vehicle.image),
   ];
   const currentPhoto = photos[activePhotoIndex] ?? vehicle.image;
-  const whatsappUrl = `https://wa.me/260767486515?text=${encodeURIComponent(
-    `Hello Chembe's Cars, I'm interested in the ${vehicle.title} (${vehicle.id}) listed at ${formatMoney(
-      vehicle.priceZmw,
-      currency,
-      exchangeRate
-    )} in ${vehicle.yard}. Is it still available?`
-  )}`;
+  const whatsappUrl = buildVehicleWhatsappUrl(vehicle, currency, exchangeRate);
 
   const isReserved = status === 'Reserved';
   const isConfirmed = status === 'Confirmed';
@@ -105,45 +104,26 @@ export function VehicleDetailModal({
     }
   };
 
-  const handleDownloadSpecSheet = () => {
-    const lines = [
-      "CHEMBE'S CARS LIMITED — VEHICLE SPEC SHEET",
-      '==========================================',
-      `Stock ID: ${vehicle.id}`,
-      `Vehicle: ${vehicle.title}`,
-      `Price: ${formatMoney(vehicle.priceZmw, currency, exchangeRate)}`,
-      `Est. 10% Hold Deposit: ${formatMoney(Math.round(vehicle.priceZmw * 0.1), currency, exchangeRate)}`,
-      `Status: ${status}`,
-      `Yard Location: ${vehicle.yard} (${vehicle.yardAddress})`,
-      '',
-      'SPECIFICATIONS',
-      `Category: ${vehicle.category}`,
-      `Year: ${vehicle.year}`,
-      `Mileage: ${formatKm(vehicle.mileageKm)}`,
-      `Engine: ${vehicle.engine}`,
-      `Fuel: ${vehicle.fuel}`,
-      `Transmission: ${vehicle.transmission}`,
-      `Drivetrain: ${vehicle.drivetrain}`,
-      `Seats / Color: ${vehicle.seats} seats · ${vehicle.color}`,
-      '',
-      '140-POINT INSPECTION HIGHLIGHTS',
-      ...vehicle.inspectionHighlights.map((item) => `- ${item}`),
-      '',
-      'VERIFIED DOCUMENTATION',
-      ...vehicle.documents.map((doc) => `- ${doc}`),
-      '',
-      'Contact: +260 767486515 | sales@chembecars.zm',
-    ];
-    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.download = `${vehicle.id}-${vehicle.make}-${vehicle.model}.txt`.replace(/\s+/g, '-');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(objectUrl);
-    onNotify(`Downloaded spec sheet for ${vehicle.id}.`);
+  const handleDownloadSpecSheet = async () => {
+    if (isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      const listingUrl = `${window.location.origin}${window.location.pathname}?vehicle=${encodeURIComponent(
+        vehicle.id
+      )}`;
+      await downloadVehicleSpecSheetPdf({
+        vehicle,
+        status,
+        currency,
+        exchangeRate,
+        listingUrl,
+      });
+      onNotify(`Downloaded PDF spec sheet for ${vehicle.id}.`);
+    } catch {
+      onNotify(`Could not export PDF spec sheet for ${vehicle.id}. Please try again.`);
+    } finally {
+      setIsExportingPdf(false);
+    }
   };
 
   return (
@@ -329,11 +309,16 @@ export function VehicleDetailModal({
 
               <button
                 type="button"
+                disabled={isExportingPdf}
                 onClick={handleDownloadSpecSheet}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg border border-light-outline-variant text-light-on-surface font-label text-[12px] font-semibold hover:bg-light-surface-container-low cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg border border-light-outline-variant text-light-on-surface font-label text-[12px] font-semibold hover:bg-light-surface-container-low cursor-pointer whitespace-nowrap disabled:opacity-60 disabled:cursor-wait"
               >
-                <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Spec sheet</span>
+                {isExportingPdf ? (
+                  <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                )}
+                <span>{isExportingPdf ? 'Exporting PDF...' : 'Spec sheet (PDF)'}</span>
               </button>
             </div>
           </div>

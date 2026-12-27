@@ -1,0 +1,669 @@
+import { jsPDF } from 'jspdf';
+import type { CurrencyCode, Vehicle, VehicleStatus } from '../types/fleet';
+import {
+  buildHoldSummary,
+  buildSpecSheetFilename,
+  buildVehicleSpecRows,
+  buildVehicleWhatsappUrl,
+  COMPANY_CONTACT,
+  computeCoverCrop,
+  fitContain,
+  sanitizePdfText,
+} from './specSheetData';
+
+interface LoadedImageAsset {
+  dataUrl: string;
+  width: number;
+  height: number;
+  format: 'JPEG' | 'PNG';
+}
+
+const RGB = {
+  navy: [13, 43, 84] as const,
+  navyDark: [8, 28, 56] as const,
+  gold: [232, 168, 18] as const,
+  goldSoft: [254, 243, 199] as const,
+  goldInk: [120, 74, 0] as const,
+  emerald: [15, 118, 82] as const,
+  emeraldSoft: [220, 245, 234] as const,
+  surface: [244, 246, 250] as const,
+  surfaceAlt: [249, 250, 252] as const,
+  border: [218, 224, 235] as const,
+  ink: [17, 24, 39] as const,
+  inkMuted: [71, 85, 105] as const,
+  inkSubtle: [100, 116, 139] as const,
+  white: [255, 255, 255] as const,
+  whiteSoft: [219, 230, 246] as const,
+};
+
+function loadHtmlImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    if (/^https?:\/\//i.test(src) && !src.startsWith(window.location.origin)) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.decoding = 'async';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`Failed to load image: ${src}`));
+    img.src = src;
+  });
+}
+
+async function loadLogoAsset(src: string): Promise<LoadedImageAsset | null> {
+  try {
+    const img = await loadHtmlImage(src);
+    const maxDim = 900;
+    const fitted = fitContain(img.naturalWidth, img.naturalHeight, maxDim, maxDim);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(fitted.width));
+    canvas.height = Math.max(1, Math.round(fitted.height));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return {
+      dataUrl: canvas.toDataURL('image/png'),
+      width: canvas.width,
+      height: canvas.height,
+      format: 'PNG',
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function loadVehiclePhotoAsset(
+  src: string,
+  targetWidthPx: number,
+  targetHeightPx: number
+): Promise<LoadedImageAsset | null> {
+  if (!src) return null;
+  try {
+    const img = await loadHtmlImage(src);
+    const crop = computeCoverCrop(
+      img.naturalWidth,
+      img.naturalHeight,
+      targetWidthPx,
+      targetHeightPx
+    );
+    const canvas = document.createElement('canvas');
+    canvas.width = targetWidthPx;
+    canvas.height = targetHeightPx;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#EEF2F6';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(
+      img,
+      crop.x,
+      crop.y,
+      crop.width,
+      crop.height,
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    );
+    return {
+      dataUrl: canvas.toDataURL('image/jpeg', 0.88),
+      width: canvas.width,
+      height: canvas.height,
+      format: 'JPEG',
+    };
+  } catch {
+    return null;
+  }
+}
+
+function drawCheckCircle(
+  doc: jsPDF,
+  cx: number,
+  cy: number,
+  color: readonly [number, number, number]
+) {
+  doc.setFillColor(color[0], color[1], color[2]);
+  doc.circle(cx, cy, 1.5, 'F');
+  doc.setDrawColor(255, 255, 255);
+  doc.setLineWidth(0.35);
+  doc.line(cx - 0.68, cy + 0.02, cx - 0.16, cy + 0.56);
+  doc.line(cx - 0.16, cy + 0.56, cx + 0.72, cy - 0.5);
+}
+
+function drawSectionHeading(doc: jsPDF, title: string, x: number, y: number) {
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...RGB.navy);
+  doc.text(title.toUpperCase(), x, y);
+  doc.setDrawColor(...RGB.gold);
+  doc.setLineWidth(0.7);
+  doc.line(x, y + 1.5, x + 16, y + 1.5);
+}
+
+function formatIssueDate(date: Date): string {
+  return date.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+export interface GenerateSpecSheetOptions {
+  vehicle: Vehicle;
+  status: VehicleStatus;
+  currency: CurrencyCode;
+  exchangeRate?: number;
+  listingUrl?: string;
+}
+
+export async function createVehicleSpecSheetPdf({
+  vehicle,
+  status,
+  currency,
+  exchangeRate,
+  listingUrl,
+}: GenerateSpecSheetOptions): Promise<{ doc: jsPDF; filename: string }> {
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+    compress: true,
+  });
+
+  const pageWidth = 210;
+  const pageHeight = 297;
+  const margin = 14;
+  const contentWidth = pageWidth - margin * 2; // 182mm
+  const issuedDate = formatIssueDate(new Date());
+
+  const [logoAsset, photoAsset] = await Promise.all([
+    loadLogoAsset(COMPANY_CONTACT.logoPath),
+    loadVehiclePhotoAsset(vehicle.image, 1140, 640),
+  ]);
+
+  const holdSummary = buildHoldSummary(vehicle, status, currency, exchangeRate);
+  const specRows = buildVehicleSpecRows(vehicle);
+  const whatsappUrl = buildVehicleWhatsappUrl(vehicle, currency, exchangeRate);
+
+  doc.setProperties({
+    title: `${vehicle.title} (${vehicle.id}) - Spec Sheet`,
+    subject: `${COMPANY_CONTACT.legalName} Vehicle Specification Sheet`,
+    author: COMPANY_CONTACT.legalName,
+    creator: COMPANY_CONTACT.shortName,
+  });
+
+  // Top brand accent strip
+  doc.setFillColor(...RGB.navy);
+  doc.rect(0, 0, pageWidth - 62, 2.8, 'F');
+  doc.setFillColor(...RGB.gold);
+  doc.rect(pageWidth - 62, 0, 62, 2.8, 'F');
+
+  // Header band with uploaded logo + company identity + document badge
+  const headerTopY = 6;
+  let textStartX = margin;
+
+  if (logoAsset) {
+    const fitted = fitContain(logoAsset.width, logoAsset.height, 39, 25);
+    const logoY = headerTopY + (25 - fitted.height) / 2;
+    doc.addImage(logoAsset.dataUrl, logoAsset.format, margin, logoY, fitted.width, fitted.height);
+    textStartX = margin + fitted.width + 4.5;
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(...RGB.navy);
+  doc.text(sanitizePdfText(COMPANY_CONTACT.legalName.toUpperCase()), textStartX, 14.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(...RGB.inkMuted);
+  doc.text(
+    sanitizePdfText(`${COMPANY_CONTACT.tagline}  |  ${COMPANY_CONTACT.dealerBadge}`),
+    textStartX,
+    19
+  );
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.8);
+  doc.setTextColor(...RGB.ink);
+  doc.text(
+    sanitizePdfText(`${COMPANY_CONTACT.phoneDisplay}   ·   ${COMPANY_CONTACT.email}`),
+    textStartX,
+    23.6
+  );
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.2);
+  doc.setTextColor(...RGB.inkSubtle);
+  doc.text(sanitizePdfText(COMPANY_CONTACT.yardsSummary), textStartX, 27.6);
+
+  // Right-side document tag
+  const badgeW = 42;
+  const badgeX = pageWidth - margin - badgeW;
+  doc.setFillColor(...RGB.surface);
+  doc.setDrawColor(...RGB.border);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(badgeX, 9.2, badgeW, 6.2, 1.4, 1.4, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.5);
+  doc.setTextColor(...RGB.navy);
+  doc.text('VEHICLE SPEC SHEET', badgeX + badgeW / 2, 13.3, { align: 'center' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(...RGB.ink);
+  doc.text(sanitizePdfText(`Stock: ${vehicle.id}`), pageWidth - margin, 21.6, {
+    align: 'right',
+  });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.3);
+  doc.setTextColor(...RGB.inkSubtle);
+  doc.text(sanitizePdfText(`Issued: ${issuedDate}`), pageWidth - margin, 26.2, {
+    align: 'right',
+  });
+
+  // Header divider
+  doc.setDrawColor(...RGB.border);
+  doc.setLineWidth(0.35);
+  doc.line(margin, 33, pageWidth - margin, 33);
+
+  // Vehicle Title & Status Row
+  let y = 39;
+
+  // Status badge
+  const statusStyle: {
+    bg: readonly [number, number, number];
+    fg: readonly [number, number, number];
+  } =
+    status === 'Confirmed'
+      ? { bg: RGB.navy, fg: RGB.white }
+      : status === 'Reserved'
+      ? { bg: RGB.goldSoft, fg: RGB.goldInk }
+      : { bg: RGB.emeraldSoft, fg: RGB.emerald };
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.6);
+  const statusText = holdSummary.statusLabel;
+  const statusW = doc.getTextWidth(statusText) + 6;
+  doc.setFillColor(statusStyle.bg[0], statusStyle.bg[1], statusStyle.bg[2]);
+  doc.roundedRect(margin, y - 3.5, statusW, 5, 1.2, 1.2, 'F');
+  doc.setTextColor(statusStyle.fg[0], statusStyle.fg[1], statusStyle.fg[2]);
+  doc.text(statusText, margin + statusW / 2, y, { align: 'center' });
+
+  // Category & yard subtle label
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...RGB.inkMuted);
+  doc.text(
+    sanitizePdfText(`${vehicle.category}  ·  ${vehicle.yard} Yard`),
+    margin + statusW + 3.5,
+    y
+  );
+
+  // Vehicle Title
+  y += 7.4;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(17);
+  doc.setTextColor(...RGB.ink);
+  const titleLines = doc.splitTextToSize(sanitizePdfText(vehicle.title), contentWidth) as string[];
+  const visibleTitleLines = titleLines.slice(0, 2);
+  doc.text(visibleTitleLines, margin, y);
+  y += (visibleTitleLines.length - 1) * 6.5 + 4.8;
+
+  // Yard Address line
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.3);
+  doc.setTextColor(...RGB.inkMuted);
+  doc.text(sanitizePdfText(`Location: ${vehicle.yardAddress}`), margin, y);
+
+  // Hero Photo (left, exact 16:9 ratio) + Price & Hold Summary Card (right)
+  y += 4.5;
+  const heroHeight = 58;
+  const photoW = 103;
+  const gap = 4.5;
+  const summaryW = contentWidth - photoW - gap; // 74.5mm
+  const summaryX = margin + photoW + gap;
+
+  // Vehicle Photo frame
+  if (photoAsset) {
+    doc.addImage(photoAsset.dataUrl, photoAsset.format, margin, y, photoW, heroHeight);
+  } else {
+    doc.setFillColor(...RGB.surface);
+    doc.rect(margin, y, photoW, heroHeight, 'F');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...RGB.inkSubtle);
+    doc.text(sanitizePdfText(vehicle.title), margin + photoW / 2, y + heroHeight / 2, {
+      align: 'center',
+    });
+  }
+  doc.setDrawColor(...RGB.border);
+  doc.setLineWidth(0.35);
+  doc.rect(margin, y, photoW, heroHeight);
+
+  // Subtle photo corner badge for stock id
+  doc.setFillColor(...RGB.navyDark);
+  doc.roundedRect(margin + 2.8, y + heroHeight - 7.6, 21, 5, 1, 1, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.6);
+  doc.setTextColor(...RGB.white);
+  doc.text(sanitizePdfText(vehicle.id), margin + 13.3, y + heroHeight - 4.1, { align: 'center' });
+
+  // Right-side Price & Hold Summary Card
+  doc.setFillColor(...RGB.surface);
+  doc.setDrawColor(...RGB.border);
+  doc.setLineWidth(0.35);
+  doc.rect(summaryX, y, summaryW, heroHeight, 'FD');
+
+  // Top navy price header inside card with thin gold underline
+  doc.setFillColor(...RGB.navy);
+  doc.rect(summaryX, y, summaryW, 17, 'F');
+  doc.setFillColor(...RGB.gold);
+  doc.rect(summaryX, y + 16.2, summaryW, 0.8, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.4);
+  doc.setTextColor(...RGB.gold);
+  doc.text('ASKING PRICE', summaryX + 5, y + 5.6);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.setTextColor(...RGB.white);
+  doc.text(sanitizePdfText(holdSummary.priceFormatted), summaryX + 5, y + 12.6);
+
+  const summaryItems = [
+    { label: '10% Hold Deposit', value: holdSummary.depositFormatted },
+    { label: 'Est. Balance', value: holdSummary.balanceFormatted },
+    { label: 'Online Hold', value: '48 Hours' },
+    { label: 'Viewing Yard', value: `${vehicle.yard} Yard` },
+    { label: 'Status', value: status },
+  ];
+
+  let sy = y + 23.4;
+  summaryItems.forEach((item, idx) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.6);
+    doc.setTextColor(...RGB.inkSubtle);
+    doc.text(sanitizePdfText(item.label), summaryX + 5, sy);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.9);
+    doc.setTextColor(...RGB.ink);
+    doc.text(sanitizePdfText(item.value), summaryX + summaryW - 5, sy, { align: 'right' });
+
+    if (idx < summaryItems.length - 1) {
+      doc.setDrawColor(...RGB.border);
+      doc.setLineWidth(0.2);
+      doc.line(summaryX + 5, sy + 2.4, summaryX + summaryW - 5, sy + 2.4);
+    }
+    sy += 7.0;
+  });
+
+  // Overview Description
+  y += heroHeight + 7.5;
+  drawSectionHeading(doc, 'Vehicle Overview', margin, y);
+  y += 5.2;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.6);
+  doc.setTextColor(...RGB.inkMuted);
+  const descLines = doc.splitTextToSize(
+    sanitizePdfText(vehicle.description),
+    contentWidth
+  ) as string[];
+  const visibleDescLines = descLines.slice(0, 3);
+  doc.text(visibleDescLines, margin, y);
+  y += visibleDescLines.length * 4.0 + 4.8;
+
+  // Specifications Table (2-column pairs, 5 rows)
+  drawSectionHeading(doc, 'Specifications', margin, y);
+  y += 4.2;
+  const colW = contentWidth / 2;
+  const rowH = 6.8;
+  const pairs = Math.ceil(specRows.length / 2);
+
+  doc.setDrawColor(...RGB.border);
+  doc.setLineWidth(0.3);
+
+  for (let r = 0; r < pairs; r++) {
+    const rowY = y + r * rowH;
+    const rowBg = r % 2 === 0 ? RGB.surfaceAlt : RGB.white;
+    doc.setFillColor(rowBg[0], rowBg[1], rowBg[2]);
+    doc.rect(margin, rowY, contentWidth, rowH, 'F');
+
+    const leftItem = specRows[r * 2];
+    const rightItem = specRows[r * 2 + 1];
+
+    if (leftItem) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.6);
+      doc.setTextColor(...RGB.inkSubtle);
+      doc.text(sanitizePdfText(leftItem.label), margin + 3.5, rowY + 4.6);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.8);
+      doc.setTextColor(...RGB.ink);
+      doc.text(sanitizePdfText(leftItem.value), margin + colW - 4, rowY + 4.6, {
+        align: 'right',
+      });
+    }
+
+    if (rightItem) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.6);
+      doc.setTextColor(...RGB.inkSubtle);
+      doc.text(sanitizePdfText(rightItem.label), margin + colW + 4, rowY + 4.6);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.8);
+      doc.setTextColor(...RGB.ink);
+      doc.text(sanitizePdfText(rightItem.value), margin + contentWidth - 3.5, rowY + 4.6, {
+        align: 'right',
+      });
+    }
+
+    doc.setDrawColor(...RGB.border);
+    doc.setLineWidth(0.2);
+    doc.line(margin, rowY + rowH, margin + contentWidth, rowY + rowH);
+  }
+
+  // Outer border & center divider for specs table
+  doc.setDrawColor(...RGB.border);
+  doc.setLineWidth(0.3);
+  doc.rect(margin, y, contentWidth, pairs * rowH);
+  doc.line(margin + colW, y, margin + colW, y + pairs * rowH);
+
+  y += pairs * rowH + 7;
+
+  // Inspection Highlights & Verified Documentation (side-by-side cards)
+  const cardGap = 4.5;
+  const cardW = (contentWidth - cardGap) / 2; // 88.75mm
+  const innerW = cardW - 12.5;
+
+  const inspectLines = vehicle.inspectionHighlights.map((item) =>
+    doc.splitTextToSize(sanitizePdfText(item), innerW) as string[]
+  );
+  const docLines = vehicle.documents.map((item) =>
+    doc.splitTextToSize(sanitizePdfText(item), innerW) as string[]
+  );
+
+  const inspectHeight =
+    13 + inspectLines.reduce((sum, lines) => sum + lines.length * 3.5 + 1.9, 0) + 2.5;
+  const docHeight =
+    13 + docLines.reduce((sum, lines) => sum + lines.length * 3.5 + 1.9, 0) + 2.5;
+  const cardsH = Math.max(36, inspectHeight, docHeight);
+
+  // Left card: 140-Point Inspection
+  doc.setFillColor(...RGB.surfaceAlt);
+  doc.setDrawColor(...RGB.border);
+  doc.setLineWidth(0.3);
+  doc.rect(margin, y, cardW, cardsH, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.6);
+  doc.setTextColor(...RGB.emerald);
+  doc.text('140-POINT INSPECTION HIGHLIGHTS', margin + 4.5, y + 6.0);
+  doc.setDrawColor(...RGB.border);
+  doc.line(margin + 4.5, y + 8.0, margin + cardW - 4.5, y + 8.0);
+
+  let iy = y + 12.8;
+  inspectLines.forEach((lines) => {
+    drawCheckCircle(doc, margin + 6.2, iy - 0.9, RGB.emerald);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.7);
+    doc.setTextColor(...RGB.ink);
+    doc.text(lines, margin + 9.5, iy);
+    iy += lines.length * 3.5 + 1.9;
+  });
+
+  // Right card: Verified Documentation
+  const rightCardX = margin + cardW + cardGap;
+  doc.setFillColor(...RGB.surfaceAlt);
+  doc.setDrawColor(...RGB.border);
+  doc.setLineWidth(0.3);
+  doc.rect(rightCardX, y, cardW, cardsH, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.6);
+  doc.setTextColor(...RGB.navy);
+  doc.text('VERIFIED DOCUMENTATION', rightCardX + 4.5, y + 6.0);
+  doc.setDrawColor(...RGB.border);
+  doc.line(rightCardX + 4.5, y + 8.0, rightCardX + cardW - 4.5, y + 8.0);
+
+  let dy = y + 12.8;
+  docLines.forEach((lines) => {
+    drawCheckCircle(doc, rightCardX + 6.2, dy - 0.9, RGB.navy);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.7);
+    doc.setTextColor(...RGB.ink);
+    doc.text(lines, rightCardX + 9.5, dy);
+    dy += lines.length * 3.5 + 1.9;
+  });
+
+  // Contact Details Banner — anchored neatly near bottom of Page 1
+  const contactH = 38;
+  const minContactY = y + cardsH + 6;
+  let contactY = Math.max(minContactY, pageHeight - 13 - contactH);
+
+  // Only spill to page 2 if a vehicle has unusually huge custom inspection lists
+  if (contactY + contactH > pageHeight - 9.5) {
+    doc.addPage();
+    contactY = margin + 4;
+  }
+
+  doc.setFillColor(...RGB.navy);
+  doc.rect(margin, contactY, contentWidth, contactH, 'F');
+  doc.setFillColor(...RGB.gold);
+  doc.rect(margin, contactY, contentWidth, 1.8, 'F');
+
+  // Left column of contact block
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.5);
+  doc.setTextColor(...RGB.gold);
+  doc.text('READY TO INSPECT, RESERVE OR REQUEST A WALKAROUND?', margin + 6, contactY + 8.4);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(...RGB.white);
+  doc.text(sanitizePdfText(`Contact ${COMPANY_CONTACT.shortName}`), margin + 6, contactY + 14.6);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(...RGB.whiteSoft);
+  doc.text(
+    sanitizePdfText(`Flagship: ${COMPANY_CONTACT.flagshipAddress}`),
+    margin + 6,
+    contactY + 21.0
+  );
+  doc.text(
+    sanitizePdfText(`Viewing Yard: ${vehicle.yardAddress}`),
+    margin + 6,
+    contactY + 26.0
+  );
+  doc.text(
+    sanitizePdfText(`Hours: ${COMPANY_CONTACT.hours}   ·   ${COMPANY_CONTACT.yardsSummary}`),
+    margin + 6,
+    contactY + 31.2
+  );
+
+  // Divider inside contact block
+  const dividerX = margin + 104;
+  doc.setDrawColor(60, 88, 128);
+  doc.setLineWidth(0.3);
+  doc.line(dividerX, contactY + 7, dividerX, contactY + contactH - 6);
+
+  // Right column of contact block (clickable links!)
+  const linkX = dividerX + 6;
+  let ly = contactY + 10.6;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.5);
+  doc.setTextColor(...RGB.gold);
+  doc.text('CALL / SALES DESK', linkX, ly);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.2);
+  doc.setTextColor(...RGB.white);
+  doc.textWithLink(COMPANY_CONTACT.phoneDisplay, linkX, ly + 4.4, {
+    url: COMPANY_CONTACT.phoneHref,
+  });
+
+  ly += 10.5;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.5);
+  doc.setTextColor(...RGB.gold);
+  doc.text('WHATSAPP', linkX, ly);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(...RGB.white);
+  doc.textWithLink(`Chat about ${vehicle.id} (${COMPANY_CONTACT.phoneDisplay})`, linkX, ly + 4.2, {
+    url: whatsappUrl,
+  });
+
+  ly += 10.2;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.5);
+  doc.setTextColor(...RGB.gold);
+  doc.text('EMAIL', linkX, ly);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(...RGB.white);
+  doc.textWithLink(COMPANY_CONTACT.email, linkX, ly + 4.0, {
+    url: COMPANY_CONTACT.emailHref,
+  });
+
+  // Footer line below contact block
+  const footerY = pageHeight - 7.5;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.9);
+  doc.setTextColor(...RGB.inkSubtle);
+  doc.text(
+    sanitizePdfText(`${COMPANY_CONTACT.copyright}  ·  ${COMPANY_CONTACT.dealerBadge}`),
+    margin,
+    footerY
+  );
+
+  if (listingUrl && /^https?:\/\//i.test(listingUrl)) {
+    doc.textWithLink('View online listing', pageWidth - margin, footerY, {
+      align: 'right',
+      url: listingUrl,
+    });
+  } else {
+    doc.text(
+      sanitizePdfText(`Prices subject to availability · Generated ${issuedDate}`),
+      pageWidth - margin,
+      footerY,
+      { align: 'right' }
+    );
+  }
+
+  return {
+    doc,
+    filename: buildSpecSheetFilename(vehicle),
+  };
+}
+
+export async function downloadVehicleSpecSheetPdf(
+  options: GenerateSpecSheetOptions
+): Promise<string> {
+  const { doc, filename } = await createVehicleSpecSheetPdf(options);
+  doc.save(filename);
+  return filename;
+}
