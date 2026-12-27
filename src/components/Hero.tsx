@@ -30,10 +30,6 @@ export function Hero({ isSignedIn, onOpenSignup }: HeroProps) {
         {/* Primary hero copy */}
         <div className="relative z-10 max-w-7xl w-full mx-auto px-4 md:px-6 pt-12 pb-10 sm:py-20 lg:py-24 flex-1 flex items-center">
           <div className="max-w-xl flex flex-col gap-4 sm:gap-5">
-            <p className="font-label text-[13px] font-semibold text-light-secondary-container tracking-[0.02em]">
-              Lusaka · Kitwe · Ndola — Verified Zambian Dealer
-            </p>
-
             <h1 className="font-display text-[34px] leading-[1.08] sm:text-[48px] lg:text-[60px] tracking-[-0.025em] font-bold text-white text-balance">
               Drive your next car with total confidence.
             </h1>
