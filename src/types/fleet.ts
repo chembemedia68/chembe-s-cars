@@ -18,6 +18,8 @@ export type InquiryStatus = 'new' | 'contacted' | 'resolved';
 
 export type TestDriveStatus = 'scheduled' | 'completed' | 'canceled';
 
+export type SellRequestStatus = 'pending' | 'contacted' | 'approved' | 'declined';
+
 export interface FeatureSettings {
   currencySwitcher: boolean;
   compareVehicles: boolean;
@@ -191,4 +193,25 @@ export interface TradeInResult {
   highZmw: number;
   condition: 'Excellent' | 'Good' | 'Fair';
   yard: Exclude<YardLocation, 'all'>;
+}
+
+export interface SellRequestRecord {
+  id: string;
+  sellerName: string;
+  sellerEmail?: string;
+  sellerPhone: string;
+  make: string;
+  model: string;
+  year: number;
+  category: Exclude<VehicleCategory, 'all'>;
+  yard: Exclude<YardLocation, 'all'>;
+  mileageKm: number;
+  askingPriceZmw: number;
+  fuel: string;
+  description: string;
+  photoPaths: string[];
+  status: SellRequestStatus;
+  adminNotes?: string;
+  publishedVehicleId?: string;
+  createdAt: string;
 }

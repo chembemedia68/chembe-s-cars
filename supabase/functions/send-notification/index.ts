@@ -5,7 +5,7 @@
 //   supabase functions deploy send-notification
 //
 // Accepts POST JSON:
-//   { type: 'inquiry' | 'reservation' | 'test_drive', payload: { ... } }
+//   { type: 'inquiry' | 'reservation' | 'test_drive' | 'sell_request', payload: { ... } }
 
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 
@@ -88,6 +88,19 @@ serve(async (req) => {
         <p><strong>Yard:</strong> ${escapeHtml(p.yard)}</p>
         <p><strong>Date & Time:</strong> ${escapeHtml(p.date)} at ${escapeHtml(p.timeSlot)}</p>
         <p><strong>Customer:</strong> ${escapeHtml(p.name)} (${escapeHtml(p.phone)})</p>
+      `;
+    } else if (type === 'sell_request') {
+      subject = `New Sell Your Car Request #${escapeHtml(p.id)}: ${escapeHtml(p.year)} ${escapeHtml(p.make)} ${escapeHtml(p.model)}`;
+      html = `
+        <h2>New Sell Your Car Request</h2>
+        <p><strong>Request ID:</strong> ${escapeHtml(p.id)}</p>
+        <p><strong>Seller:</strong> ${escapeHtml(p.sellerName)} (${escapeHtml(p.sellerPhone)})</p>
+        ${p.sellerEmail ? `<p><strong>Email:</strong> ${escapeHtml(p.sellerEmail)}</p>` : ''}
+        <p><strong>Vehicle:</strong> ${escapeHtml(p.year)} ${escapeHtml(p.make)} ${escapeHtml(p.model)} (${escapeHtml(p.category)})</p>
+        <p><strong>Yard:</strong> ${escapeHtml(p.yard)}</p>
+        <p><strong>Asking Price:</strong> ZMW ${escapeHtml(p.askingPriceZmw)}</p>
+        <p><strong>Mileage:</strong> ${escapeHtml(p.mileageKm)} km</p>
+        <p><strong>Notes:</strong><br/>${escapeHtml(p.description || 'None provided')}</p>
       `;
     } else {
       return new Response(JSON.stringify({ error: 'Unknown notification type' }), {

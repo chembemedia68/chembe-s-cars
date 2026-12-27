@@ -182,12 +182,12 @@ export function ToolsAndRecentSection({
                 </h3>
                 <p className="font-body text-[14px] leading-relaxed text-light-on-surface-variant">
                   {userListingsCount > 0
-                    ? `Manage your ${userListingsCount} submitted listing${userListingsCount === 1 ? '' : 's'} or post another.`
-                    : 'Upload photos and publish your vehicle directly into the live fleet showcase.'}
+                    ? `Manage your ${userListingsCount} submitted listing${userListingsCount === 1 ? '' : 's'} or send another request.`
+                    : 'Upload photos and send your vehicle to our team for review and live listing.'}
                 </p>
               </div>
               <span className="font-label text-[13px] font-semibold text-light-primary group-hover:underline">
-                List a vehicle
+                Submit a car
               </span>
             </button>
           )}

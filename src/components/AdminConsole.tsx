@@ -4,6 +4,7 @@ import {
   CalendarClock,
   CalendarDays,
   Car,
+  CarFront,
   Check,
   Database,
   Download,
@@ -32,6 +33,8 @@ import {
   uploadMultipleAppFiles,
 } from '../lib/supabaseStorage';
 import { formatKm, formatMoney } from '../utils/currency';
+import { getPendingSellRequestCount } from '../utils/sellRequests';
+import { AdminSellRequestsTab } from './AdminSellRequestsTab';
 import { SafeImage } from './SafeImage';
 import type {
   CurrencyCode,
@@ -41,6 +44,8 @@ import type {
   PublicUser,
   ReservationOrder,
   ReviewRecord,
+  SellRequestRecord,
+  SellRequestStatus,
   TestDriveBooking,
   TestDriveStatus,
   UserAccount,
@@ -54,6 +59,7 @@ import type {
 type AdminTab =
   | 'overview'
   | 'fleet'
+  | 'sell-requests'
   | 'users'
   | 'reservations'
   | 'test-drives'
@@ -69,6 +75,7 @@ interface AdminConsoleProps {
   orders: ReservationOrder[];
   testDrives: TestDriveBooking[];
   inquiries: InquiryRecord[];
+  sellRequests: SellRequestRecord[];
   reviews: ReviewRecord[];
   deliveryRates: ProvinceDeliveryInfo[];
   getVehicleStatus: (id: string) => VehicleStatus;
@@ -86,6 +93,11 @@ interface AdminConsoleProps {
   onDeleteTestDrive: (id: string) => void;
   onUpdateInquiryStatus: (id: string, status: InquiryStatus) => void;
   onDeleteInquiry: (id: string) => void;
+  onUpdateSellRequestStatus: (id: string, status: SellRequestStatus) => void;
+  onSaveSellRequestNotes: (id: string, notes: string) => void;
+  onApproveSellRequest: (request: SellRequestRecord) => void;
+  onDeclineSellRequest: (id: string) => void;
+  onDeleteSellRequest: (id: string) => void;
   onToggleReviewHidden: (id: string) => void;
   onDeleteReview: (id: string) => void;
   onUpdateDeliveryRate: (
@@ -144,7 +156,7 @@ const FEATURE_TOGGLES: Array<{
   {
     key: 'sellYourCar',
     label: 'Sell Your Car Submissions',
-    description: 'Allow visitors to publish seller listings into the fleet preview.',
+    description: 'Allow visitors to send vehicle sell requests for admin review and approval.',
   },
   {
     key: 'recentlyViewed',
@@ -171,6 +183,7 @@ const FEATURE_TOGGLES: Array<{
 const NAV_TABS: Array<{ id: AdminTab; label: string; Icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Overview & Controls', Icon: LayoutDashboard },
   { id: 'fleet', label: 'Fleet Inventory', Icon: Car },
+  { id: 'sell-requests', label: 'Sell Requests', Icon: CarFront },
   { id: 'users', label: 'User Database', Icon: Users },
   { id: 'reservations', label: 'Reservations', Icon: CalendarClock },
   { id: 'test-drives', label: 'Test Drives', Icon: CalendarDays },
@@ -187,6 +200,7 @@ export function AdminConsole({
   orders,
   testDrives,
   inquiries,
+  sellRequests,
   reviews,
   deliveryRates,
   getVehicleStatus,
@@ -204,6 +218,11 @@ export function AdminConsole({
   onDeleteTestDrive,
   onUpdateInquiryStatus,
   onDeleteInquiry,
+  onUpdateSellRequestStatus,
+  onSaveSellRequestNotes,
+  onApproveSellRequest,
+  onDeclineSellRequest,
+  onDeleteSellRequest,
   onToggleReviewHidden,
   onDeleteReview,
   onUpdateDeliveryRate,
@@ -213,6 +232,10 @@ export function AdminConsole({
   onNotify,
 }: AdminConsoleProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const pendingSellRequests = useMemo(
+    () => getPendingSellRequestCount(sellRequests),
+    [sellRequests]
+  );
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
@@ -696,19 +719,33 @@ export function AdminConsole({
           >
             {NAV_TABS.map(({ id, label, Icon }) => {
               const active = activeTab === id;
+              const badgeCount = id === 'sell-requests' ? pendingSellRequests : 0;
               return (
                 <button
                   key={id}
                   type="button"
                   onClick={() => setActiveTab(id)}
-                  className={`inline-flex items-center gap-2.5 px-3.5 py-2.5 min-h-[42px] rounded-xl font-label text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer text-left ${
+                  className={`inline-flex items-center justify-between gap-2.5 px-3.5 py-2.5 min-h-[42px] rounded-xl font-label text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer text-left ${
                     active
                       ? 'bg-light-primary text-light-on-primary'
                       : 'text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface'
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>{label}</span>
+                  <span className="inline-flex items-center gap-2.5">
+                    <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{label}</span>
+                  </span>
+                  {badgeCount > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full font-mono text-[10px] font-bold tabular-nums leading-none ${
+                        active
+                          ? 'bg-light-secondary-container text-light-on-secondary-container'
+                          : 'bg-light-secondary-container text-light-on-secondary-container'
+                      }`}
+                    >
+                      {badgeCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -769,17 +806,21 @@ export function AdminConsole({
                   </span>
                 </div>
 
-                <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-4 flex flex-col gap-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('sell-requests')}
+                  className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-4 flex flex-col gap-1 text-left hover:border-light-primary transition-colors cursor-pointer"
+                >
                   <span className="font-label text-[12px] font-semibold text-light-on-surface-variant">
-                    Leads &amp; Reviews
+                    Sell Requests
                   </span>
-                  <span className="font-mono text-[18px] md:text-[20px] font-semibold text-light-on-surface tabular-nums">
-                    {inquiries.length} / {reviews.length}
+                  <span className="font-mono text-[18px] md:text-[20px] font-semibold text-light-primary tabular-nums">
+                    {pendingSellRequests} / {sellRequests.length}
                   </span>
                   <span className="font-body text-[12px] text-light-on-surface-variant">
-                    Inquiries / driver reviews
+                    Pending review / total received
                   </span>
-                </div>
+                </button>
               </div>
 
               {/* Storefront Configuration */}
@@ -1475,6 +1516,20 @@ export function AdminConsole({
                 </div>
               )}
             </div>
+          )}
+
+          {/* 6b. SELL YOUR CAR REQUESTS */}
+          {activeTab === 'sell-requests' && (
+            <AdminSellRequestsTab
+              requests={sellRequests}
+              currency={currency}
+              exchangeRate={settings.usdExchangeRate}
+              onUpdateStatus={onUpdateSellRequestStatus}
+              onSaveNotes={onSaveSellRequestNotes}
+              onApproveAndPublish={onApproveSellRequest}
+              onDecline={onDeclineSellRequest}
+              onDelete={onDeleteSellRequest}
+            />
           )}
 
           {/* 7. REVIEWS & DELIVERY RATES */}

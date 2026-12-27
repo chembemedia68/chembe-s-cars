@@ -19,6 +19,7 @@ import { TradeInModal } from './components/TradeInModal';
 import { VehicleDetailModal } from './components/VehicleDetailModal';
 import { INITIAL_FLEET } from './data/fleetData';
 import { healSeededVehicleImages, hydrateFleetFromRemote } from './utils/fleetHydration';
+import { convertSellRequestToVehicle } from './utils/sellRequests';
 import { supabase } from './supabaseClient';
 import { deleteAppFile, isStoragePath } from './lib/supabaseStorage';
 import {
@@ -27,6 +28,7 @@ import {
   createReservationDb,
   createReviewDb,
   createSavedSearchDb,
+  createSellRequestDb,
   createTestDriveDb,
   createVehicleDb,
   deleteInquiryDb,
@@ -35,6 +37,7 @@ import {
   deleteReservationDb,
   deleteReviewDb,
   deleteSavedSearchDb,
+  deleteSellRequestDb,
   deleteTestDriveDb,
   deleteVehicleDb,
   loadSupabaseStoreData,
@@ -47,6 +50,7 @@ import {
   updateOwnProfileDb,
   updateProfileDb,
   updateReviewHiddenDb,
+  updateSellRequestDb,
   updateTestDriveStatusDb,
   updateVehicleDb,
   updateVehicleStatusDb,
@@ -74,6 +78,8 @@ import type {
   ReservationOrder,
   ReviewRecord,
   SavedSearch,
+  SellRequestRecord,
+  SellRequestStatus,
   SortOption,
   TestDriveBooking,
   TestDriveStatus,
@@ -103,6 +109,7 @@ const STORAGE_KEYS = {
   orders: 'chembes_cars_orders_v1',
   testDrives: 'chembes_cars_test_drives_v1',
   inquiries: 'chembes_cars_inquiries_v1',
+  sellRequests: 'chembes_cars_sell_requests_v1',
   reviews: 'chembes_cars_reviews_v1',
   accounts: 'chembes_cars_accounts_v1',
   currentUser: 'chembes_cars_current_user_v1',
@@ -275,6 +282,9 @@ export default function App() {
   const [inquiries, setInquiries] = useState<InquiryRecord[]>(() =>
     readStorage<InquiryRecord[]>(STORAGE_KEYS.inquiries, [])
   );
+  const [sellRequests, setSellRequests] = useState<SellRequestRecord[]>(() =>
+    readStorage<SellRequestRecord[]>(STORAGE_KEYS.sellRequests, [])
+  );
   const [reviews, setReviews] = useState<ReviewRecord[]>(() =>
     readStorage<ReviewRecord[]>(STORAGE_KEYS.reviews, INITIAL_REVIEWS)
   );
@@ -368,6 +378,7 @@ export default function App() {
       window.localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(orders));
       window.localStorage.setItem(STORAGE_KEYS.testDrives, JSON.stringify(testDrives));
       window.localStorage.setItem(STORAGE_KEYS.inquiries, JSON.stringify(inquiries));
+      window.localStorage.setItem(STORAGE_KEYS.sellRequests, JSON.stringify(sellRequests));
       window.localStorage.setItem(STORAGE_KEYS.reviews, JSON.stringify(reviews));
       window.localStorage.setItem(STORAGE_KEYS.accounts, JSON.stringify(accounts));
       window.localStorage.setItem(STORAGE_KEYS.userSettings, JSON.stringify(userSettings));
@@ -396,6 +407,7 @@ export default function App() {
     orders,
     testDrives,
     inquiries,
+    sellRequests,
     reviews,
     accounts,
     currentUser,
@@ -525,6 +537,7 @@ export default function App() {
         if (payload.reservations) setOrders(payload.reservations);
         if (payload.testDrives) setTestDrives(payload.testDrives);
         if (payload.inquiries) setInquiries(payload.inquiries);
+        if (payload.sellRequests) setSellRequests(payload.sellRequests);
         if (payload.savedSearches) setSavedSearches(payload.savedSearches);
         if (payload.priceAlerts) setPriceAlerts(payload.priceAlerts);
         if (payload.vehicleNotes) setVehicleNotes(payload.vehicleNotes);
@@ -580,6 +593,7 @@ export default function App() {
         setOrders([]);
         setTestDrives([]);
         setInquiries([]);
+        setSellRequests([]);
         setSavedSearches([]);
         setPriceAlerts([]);
         setVehicleNotes([]);
@@ -929,13 +943,103 @@ export default function App() {
     [reservedVehicles, orders.length, tradeInCreditZmw, currentUser, showToast]
   );
 
-  const handleAddListing = useCallback(
-    (listing: Vehicle) => {
-      setVehicles((prev) => [...prev, listing]);
-      void createVehicleDb(listing);
-      showToast(`Published ${listing.title} to the fleet preview.`);
+  const handleSubmitSellRequest = useCallback(
+    (request: SellRequestRecord) => {
+      setSellRequests((prev) => [request, ...prev.filter((item) => item.id !== request.id)]);
+      void createSellRequestDb(request);
+      void sendEmailNotification('sell_request', {
+        id: request.id,
+        sellerName: request.sellerName,
+        sellerPhone: request.sellerPhone,
+        sellerEmail: request.sellerEmail,
+        make: request.make,
+        model: request.model,
+        year: request.year,
+        category: request.category,
+        yard: request.yard,
+        mileageKm: request.mileageKm,
+        askingPriceZmw: request.askingPriceZmw,
+        fuel: request.fuel,
+        description: request.description,
+      });
+      showToast(`Sell request ${request.id} sent to Chembe’s Cars for review.`);
     },
     [showToast]
+  );
+
+  const handleUpdateSellRequestStatus = useCallback(
+    (id: string, status: SellRequestStatus) => {
+      setSellRequests((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, status } : item))
+      );
+      void updateSellRequestDb(id, { status });
+      showToast(`Sell request ${id} marked ${status}.`);
+    },
+    [showToast]
+  );
+
+  const handleSaveSellRequestNotes = useCallback(
+    (id: string, notes: string) => {
+      setSellRequests((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, adminNotes: notes.trim() || undefined } : item))
+      );
+      void updateSellRequestDb(id, { adminNotes: notes });
+      showToast('Saved review note.');
+    },
+    [showToast]
+  );
+
+  const handleApproveSellRequest = useCallback(
+    (request: SellRequestRecord) => {
+      if (request.publishedVehicleId) {
+        showToast(`${request.id} is already live as ${request.publishedVehicleId}.`);
+        return;
+      }
+      const baseId = `USR-${request.id.replace(/^SELL-/i, '')}`;
+      const uniqueId = vehicles.some((v) => v.id === baseId)
+        ? `${baseId}-${Date.now().toString(36).slice(-3).toUpperCase()}`
+        : baseId;
+      const vehicle = convertSellRequestToVehicle(request, uniqueId);
+      setVehicles((prev) => [vehicle, ...prev]);
+      void createVehicleDb(vehicle);
+      setSellRequests((prev) =>
+        prev.map((item) =>
+          item.id === request.id
+            ? { ...item, status: 'approved', publishedVehicleId: vehicle.id }
+            : item
+        )
+      );
+      void updateSellRequestDb(request.id, {
+        status: 'approved',
+        publishedVehicleId: vehicle.id,
+      });
+      showToast(`Approved ${request.id} and published ${vehicle.title} (${vehicle.id}).`);
+    },
+    [vehicles, showToast]
+  );
+
+  const handleDeclineSellRequest = useCallback(
+    (id: string) => {
+      handleUpdateSellRequestStatus(id, 'declined');
+    },
+    [handleUpdateSellRequestStatus]
+  );
+
+  const handleDeleteSellRequest = useCallback(
+    (id: string) => {
+      const target = sellRequests.find((item) => item.id === id);
+      if (target && !target.publishedVehicleId) {
+        target.photoPaths.forEach((imgPath) => {
+          if (isStoragePath(imgPath)) {
+            void deleteAppFile(imgPath);
+          }
+        });
+      }
+      setSellRequests((prev) => prev.filter((item) => item.id !== id));
+      void deleteSellRequestDb(id);
+      showToast('Sell request removed.');
+    },
+    [sellRequests, showToast]
   );
 
   const handleDeleteVehicle = useCallback(
@@ -1475,6 +1579,7 @@ export default function App() {
       orders,
       testDrives,
       inquiries,
+      sellRequests,
       reviews,
       deliveryRates,
       reservedIds,
@@ -1501,6 +1606,7 @@ export default function App() {
     orders,
     testDrives,
     inquiries,
+    sellRequests,
     reviews,
     deliveryRates,
     reservedIds,
@@ -1534,6 +1640,9 @@ export default function App() {
         }
         if (Array.isArray(parsed.inquiries)) {
           setInquiries(parsed.inquiries as InquiryRecord[]);
+        }
+        if (Array.isArray(parsed.sellRequests)) {
+          setSellRequests(parsed.sellRequests as SellRequestRecord[]);
         }
         if (Array.isArray(parsed.reviews)) {
           setReviews(parsed.reviews as ReviewRecord[]);
@@ -1571,6 +1680,7 @@ export default function App() {
     setOrders([]);
     setTestDrives([]);
     setInquiries([]);
+    setSellRequests([]);
     setReservedIds([]);
     setConfirmedIds([]);
     setCompareIds([]);
@@ -1720,6 +1830,7 @@ export default function App() {
           orders={orders}
           testDrives={testDrives}
           inquiries={inquiries}
+          sellRequests={sellRequests}
           reviews={reviews}
           deliveryRates={deliveryRates}
           getVehicleStatus={getVehicleStatus}
@@ -1745,6 +1856,11 @@ export default function App() {
           onDeleteTestDrive={handleDeleteTestDrive}
           onUpdateInquiryStatus={handleUpdateInquiryStatus}
           onDeleteInquiry={handleDeleteInquiry}
+          onUpdateSellRequestStatus={handleUpdateSellRequestStatus}
+          onSaveSellRequestNotes={handleSaveSellRequestNotes}
+          onApproveSellRequest={handleApproveSellRequest}
+          onDeclineSellRequest={handleDeclineSellRequest}
+          onDeleteSellRequest={handleDeleteSellRequest}
           onToggleReviewHidden={handleToggleReviewHidden}
           onDeleteReview={handleDeleteReview}
           onUpdateDeliveryRate={handleUpdateDeliveryRate}
@@ -1972,9 +2088,11 @@ export default function App() {
           currency={effectiveCurrency}
           exchangeRate={exchangeRate}
           currentUser={currentUser}
+          sellRequests={sellRequests}
           userListings={userListings}
           onClose={() => setSellOpen(false)}
-          onAddListing={handleAddListing}
+          onSubmitSellRequest={handleSubmitSellRequest}
+          onDeleteSellRequest={handleDeleteSellRequest}
           onDeleteListing={handleDeleteUserListing}
           onPromptSignIn={() => handleOpenAuth('signin')}
         />

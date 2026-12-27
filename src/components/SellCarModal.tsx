@@ -1,9 +1,16 @@
-import { useRef, useState } from 'react';
-import { CarFront, ImagePlus, Trash2, X } from 'lucide-react';
-import { YARD_ADDRESS_MAP } from '../data/marketplaceData';
+import { useEffect, useRef, useState } from 'react';
+import { CarFront, CheckCircle2, ImagePlus, Trash2, X } from 'lucide-react';
 import { deleteAppFile, isStoragePath, uploadMultipleAppFiles } from '../lib/supabaseStorage';
 import { formatMoney } from '../utils/currency';
-import type { CurrencyCode, PublicUser, Vehicle, YardLocation } from '../types/fleet';
+import { buildSellRequestRecord, getSellRequestStatusLabel } from '../utils/sellRequests';
+import type {
+  CurrencyCode,
+  PublicUser,
+  SellRequestRecord,
+  SellRequestStatus,
+  Vehicle,
+  YardLocation,
+} from '../types/fleet';
 import { SafeImage } from './SafeImage';
 
 interface SellCarModalProps {
@@ -11,11 +18,26 @@ interface SellCarModalProps {
   currency: CurrencyCode;
   exchangeRate?: number;
   currentUser: PublicUser | null;
+  sellRequests: SellRequestRecord[];
   userListings: Vehicle[];
   onClose: () => void;
-  onAddListing: (listing: Vehicle) => void;
+  onSubmitSellRequest: (request: SellRequestRecord) => void;
+  onDeleteSellRequest: (id: string) => void;
   onDeleteListing: (id: string) => void;
   onPromptSignIn: () => void;
+}
+
+function getStatusBadgeClass(status: SellRequestStatus): string {
+  switch (status) {
+    case 'approved':
+      return 'bg-light-tertiary-container text-light-on-tertiary-container';
+    case 'contacted':
+      return 'bg-light-primary-container/15 text-light-primary';
+    case 'declined':
+      return 'bg-light-error-container/60 text-light-error';
+    default:
+      return 'bg-light-secondary-container text-light-on-secondary-container';
+  }
 }
 
 export function SellCarModal({
@@ -23,29 +45,52 @@ export function SellCarModal({
   currency,
   exchangeRate,
   currentUser,
+  sellRequests,
   userListings,
   onClose,
-  onAddListing,
+  onSubmitSellRequest,
+  onDeleteSellRequest,
   onDeleteListing,
   onPromptSignIn,
 }: SellCarModalProps) {
+  const [sellerName, setSellerName] = useState(currentUser?.name ?? '');
+  const [sellerPhone, setSellerPhone] = useState(currentUser?.phone ?? '');
+  const [sellerEmail, setSellerEmail] = useState(currentUser?.email ?? '');
   const [make, setMake] = useState('');
   const [model, setModel] = useState('');
   const [year, setYear] = useState(2020);
   const [category, setCategory] = useState<'SUV' | 'Pickup 4x4'>('SUV');
-  const [yard, setYard] = useState<Exclude<YardLocation, 'all'>>('Lusaka');
+  const [yard, setYard] = useState<Exclude<YardLocation, 'all'>>(
+    currentUser?.preferredYard ?? 'Lusaka'
+  );
   const [mileageKm, setMileageKm] = useState(65000);
   const [priceZmw, setPriceZmw] = useState(420000);
   const [fuel, setFuel] = useState('Turbo Diesel');
-  const [sellerPhone, setSellerPhone] = useState('');
   const [description, setDescription] = useState('');
   const [photoPaths, setPhotoPaths] = useState<string[]>([]);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submittedRef, setSubmittedRef] = useState<string | null>(null);
   const [draftId, setDraftId] = useState(
-    () => `USR-${String(200 + Math.floor(Math.random() * 799))}`
+    () => `SELL-${String(200 + Math.floor(Math.random() * 799))}`
   );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (open && currentUser) {
+      setSellerName((prev) => prev || currentUser.name);
+      setSellerEmail((prev) => prev || currentUser.email);
+      setSellerPhone((prev) => prev || currentUser.phone || '');
+      if (currentUser.preferredYard) {
+        setYard(currentUser.preferredYard);
+      }
+    }
+    if (!open) {
+      setSubmittedRef(null);
+      setFormError(null);
+    }
+  }, [open, currentUser]);
 
   if (!open) return null;
 
@@ -61,7 +106,7 @@ export function SellCarModal({
 
     const remaining = Math.max(0, 6 - photoPaths.length);
     if (remaining === 0) {
-      setUploadError('You can attach up to 6 photos per listing.');
+      setUploadError('You can attach up to 6 photos per request.');
       return;
     }
 
@@ -99,56 +144,46 @@ export function SellCarModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanName = sellerName.trim();
+    const cleanPhone = sellerPhone.trim();
     const cleanMake = make.trim();
     const cleanModel = model.trim();
-    if (!cleanMake || !cleanModel || priceZmw <= 0) return;
 
-    const title = `${year} ${cleanMake} ${cleanModel}`;
-    const coverImage = photoPaths[0] ?? '';
-    const extraGallery = photoPaths.slice(1);
+    if (!cleanName || !cleanPhone) {
+      setFormError('Please enter your name and phone number so our team can reach you.');
+      return;
+    }
+    if (!cleanMake || !cleanModel || priceZmw <= 0) {
+      setFormError('Please enter the vehicle make, model, and asking price.');
+      return;
+    }
 
-    const newListing: Vehicle = {
+    const record = buildSellRequestRecord({
       id: draftId,
-      title,
-      shortTitle: title,
-      year,
+      sellerName: cleanName,
+      sellerEmail: sellerEmail.trim() || undefined,
+      sellerPhone: cleanPhone,
       make: cleanMake,
       model: cleanModel,
-      specs: `${fuel} · Automatic · ${category}`,
-      shortSpecs: `${fuel} · Auto`,
+      year,
       category,
       yard,
-      yardAddress: YARD_ADDRESS_MAP[yard],
-      priceZmw,
       mileageKm,
+      askingPriceZmw: priceZmw,
       fuel,
-      transmission: 'Automatic',
-      drivetrain: category === 'Pickup 4x4' ? '4WD' : 'AWD / 4WD',
-      engine: fuel === 'Petrol Hybrid' ? 'Hybrid Powertrain' : 'Turbo Charged',
-      color: 'Seller Submitted',
-      seats: 5,
-      image: coverImage,
-      galleryImages: extraGallery,
-      description:
-        description.trim() ||
-        'Seller-submitted vehicle listing queued for 140-point yard inspection and RTSA verification.',
-      inspectionHighlights: [
-        'Pending Chembe’s Cars 140-point physical inspection',
-        'Seller mileage & ownership papers submitted online',
-      ],
-      documents: ['Seller White Book Check Pending', 'ZRA Duty Verification Pending'],
-      isUserListing: true,
-      sellerPhone: sellerPhone.trim() || undefined,
-    };
+      description,
+      photoPaths,
+    });
 
-    onAddListing(newListing);
+    onSubmitSellRequest(record);
+    setFormError(null);
+    setSubmittedRef(record.id);
     setMake('');
     setModel('');
     setDescription('');
-    setSellerPhone('');
     setPhotoPaths([]);
     setUploadError(null);
-    setDraftId(`USR-${String(200 + Math.floor(Math.random() * 799))}`);
+    setDraftId(`SELL-${String(200 + Math.floor(Math.random() * 799))}`);
   };
 
   return (
@@ -174,7 +209,7 @@ export function SellCarModal({
                 Sell Your Car
               </h2>
               <p className="font-body text-[12px] text-light-on-surface-variant">
-                Publish a seller listing with photos directly to the live fleet
+                Send your vehicle details and photos to our team for review and live listing
               </p>
             </div>
           </div>
@@ -189,7 +224,66 @@ export function SellCarModal({
           </button>
         </div>
 
+        {submittedRef && (
+          <div
+            role="status"
+            className="rounded-xl bg-light-tertiary-container/60 border border-brand-emerald/25 px-4 py-3 flex items-start gap-2.5"
+          >
+            <CheckCircle2 className="w-4 h-4 text-brand-emerald shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="text-[13px] font-body text-light-on-surface">
+              <p className="font-label font-semibold">
+                Request {submittedRef} received by Chembe&#39;s Cars!
+              </p>
+              <p className="text-[12px] text-light-on-surface-variant mt-0.5">
+                Our admin desk will review your details, contact you on your phone, and publish your
+                car once approved.
+              </p>
+            </div>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <label className="flex flex-col gap-1.5">
+            <span className="font-label text-[12px] font-semibold text-light-on-surface">
+              Your name
+            </span>
+            <input
+              type="text"
+              required
+              value={sellerName}
+              onChange={(e) => setSellerName(e.target.value)}
+              placeholder="e.g. Chanda Mwansa"
+              className="w-full rounded-lg border border-light-outline-variant bg-light-surface px-3.5 py-2.5 min-h-[42px] font-body text-[14px] text-light-on-surface focus:border-light-primary focus:outline-none"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="font-label text-[12px] font-semibold text-light-on-surface">
+              Seller phone (+260)
+            </span>
+            <input
+              type="tel"
+              required
+              value={sellerPhone}
+              onChange={(e) => setSellerPhone(e.target.value)}
+              placeholder="+260 97 000 0000"
+              className="w-full rounded-lg border border-light-outline-variant bg-light-surface px-3.5 py-2.5 min-h-[42px] font-body text-[14px] text-light-on-surface focus:border-light-primary focus:outline-none"
+            />
+          </label>
+
+          <label className="sm:col-span-2 flex flex-col gap-1.5">
+            <span className="font-label text-[12px] font-semibold text-light-on-surface">
+              Email address (optional)
+            </span>
+            <input
+              type="email"
+              value={sellerEmail}
+              onChange={(e) => setSellerEmail(e.target.value)}
+              placeholder="you@example.com"
+              className="w-full rounded-lg border border-light-outline-variant bg-light-surface px-3.5 py-2.5 min-h-[42px] font-body text-[14px] text-light-on-surface focus:border-light-primary focus:outline-none"
+            />
+          </label>
+
           <label className="flex flex-col gap-1.5">
             <span className="font-label text-[12px] font-semibold text-light-on-surface">Make</span>
             <input
@@ -388,19 +482,6 @@ export function SellCarModal({
 
           <label className="sm:col-span-2 flex flex-col gap-1.5">
             <span className="font-label text-[12px] font-semibold text-light-on-surface">
-              Seller phone (+260)
-            </span>
-            <input
-              type="tel"
-              value={sellerPhone}
-              onChange={(e) => setSellerPhone(e.target.value)}
-              placeholder="+260 97 000 0000"
-              className="w-full rounded-lg border border-light-outline-variant bg-light-surface px-3.5 py-2.5 min-h-[42px] font-body text-[14px] text-light-on-surface focus:border-light-primary focus:outline-none"
-            />
-          </label>
-
-          <label className="sm:col-span-2 flex flex-col gap-1.5">
-            <span className="font-label text-[12px] font-semibold text-light-on-surface">
               Condition notes
             </span>
             <textarea
@@ -412,21 +493,89 @@ export function SellCarModal({
             />
           </label>
 
+          {formError && (
+            <p className="sm:col-span-2 font-label text-[12px] font-semibold text-light-error">
+              {formError}
+            </p>
+          )}
+
           <div className="sm:col-span-2 pt-1">
             <button
               type="submit"
               disabled={uploadingPhotos}
               className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label text-[14px] font-semibold hover:bg-light-primary-container transition-colors cursor-pointer disabled:opacity-60"
             >
-              {uploadingPhotos ? 'Uploading photos...' : 'Publish Listing to Fleet'}
+              {uploadingPhotos ? 'Uploading photos...' : 'Submit Sell Request for Review'}
             </button>
           </div>
         </form>
 
+        {sellRequests.length > 0 && (
+          <div className="border-t border-light-outline-variant pt-4 flex flex-col gap-2.5">
+            <h3 className="font-label text-[13px] font-semibold text-light-on-surface">
+              Submitted sell requests ({sellRequests.length})
+            </h3>
+            <div className="flex flex-col gap-2">
+              {sellRequests.map((req) => (
+                <div
+                  key={req.id}
+                  className="rounded-lg bg-light-surface border border-light-outline-variant px-3.5 py-2.5 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-14 h-10 rounded-md overflow-hidden bg-light-surface-container-low border border-light-outline-variant/60 shrink-0 flex items-center justify-center">
+                      {req.photoPaths[0] ? (
+                        <SafeImage
+                          src={req.photoPaths[0]}
+                          alt={`${req.year} ${req.make} ${req.model}`}
+                          fallbackLabel="Car"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <CarFront className="w-4 h-4 text-light-on-surface-variant" aria-hidden="true" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-title text-[14px] font-semibold text-light-on-surface truncate">
+                        {req.year} {req.make} {req.model}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                        <span className="font-mono text-[11px] text-light-on-surface-variant">
+                          {req.id}
+                        </span>
+                        <span className="font-mono text-[11px] text-light-primary tabular-nums">
+                          {formatMoney(req.askingPriceZmw, currency, exchangeRate)} · {req.yard}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full font-label text-[10px] font-semibold ${getStatusBadgeClass(
+                            req.status
+                          )}`}
+                        >
+                          {getSellRequestStatusLabel(req.status)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  {req.status === 'pending' && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteSellRequest(req.id)}
+                      aria-label={`Withdraw sell request ${req.id}`}
+                      className="inline-flex items-center gap-1 text-light-error font-label text-[12px] font-semibold hover:underline cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Withdraw</span>
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {userListings.length > 0 && (
           <div className="border-t border-light-outline-variant pt-4 flex flex-col gap-2.5">
             <h3 className="font-label text-[13px] font-semibold text-light-on-surface">
-              Your submitted listings ({userListings.length})
+              Approved seller listings live in fleet ({userListings.length})
             </h3>
             <div className="flex flex-col gap-2">
               {userListings.map((item) => (
