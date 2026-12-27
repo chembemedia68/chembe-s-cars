@@ -584,10 +584,6 @@ export function AuthModal({
                   Back to Sign In
                 </button>
               )}
-
-              <p className="font-body text-[12px] text-light-on-surface-variant text-center">
-                Saved locally in this browser for offline demo access.
-              </p>
             </form>
           </>
         )}
