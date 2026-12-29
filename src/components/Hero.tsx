@@ -44,7 +44,7 @@ export function Hero({ isSignedIn, onOpenSignup }: HeroProps) {
                 href="#fleet"
                 className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-4 sm:px-6 py-3 min-h-[46px] sm:min-h-[48px] rounded-lg bg-light-secondary-container text-light-on-secondary-container font-label text-[13px] sm:text-[14px] font-semibold transition-colors duration-150 hover:bg-[#FFC645] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#071225]"
               >
-                <span>Browse Live Fleet</span>
+                <span>Browse Inventory</span>
                 <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
               </a>
 

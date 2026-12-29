@@ -10,7 +10,7 @@ interface HeaderProps {
 }
 
 const NAV_ITEMS = [
-  { id: 'fleet', label: 'Fleet', href: '#fleet' },
+  { id: 'fleet', label: 'Inventory', href: '#fleet' },
   { id: 'why-chembes-cars', label: 'Why Us', href: '#why-chembes-cars' },
   { id: 'about', label: 'About', href: '#about' },
   { id: 'contact', label: 'Contact', href: '#contact' },

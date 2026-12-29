@@ -131,7 +131,7 @@ export function FleetSection({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1.5">
           <h2 className="font-headline text-[28px] leading-[1.15] md:text-[38px] tracking-[-0.02em] font-bold text-light-on-surface text-balance">
-            Live Fleet Inventory
+            Live Inventory
           </h2>
           <p className="font-body text-[14px] md:text-[15px] text-light-on-surface-variant max-w-[58ch]">
             Inspected vehicles ready for viewing across Lusaka, Kitwe, and Ndola.
