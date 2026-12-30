@@ -324,6 +324,7 @@ export default function App() {
     const path = window.location.pathname.toLowerCase();
     return (
       path === '/login' ||
+      path === '/forgot-password' ||
       path === '/reset-password' ||
       path === '/auth/callback' ||
       window.location.hash.includes('type=recovery')
@@ -335,11 +336,15 @@ export default function App() {
     if (path === '/auth/callback') {
       return 'verify';
     }
+    if (path === '/forgot-password') {
+      return 'forgot';
+    }
     if (path === '/reset-password' || window.location.hash.includes('type=recovery')) {
       return 'reset';
     }
     return 'signin';
   });
+  const [recoverySessionActive, setRecoverySessionActive] = useState(false);
   const [sessionChecking, setSessionChecking] = useState(false);
   const [sessionVerified, setSessionVerified] = useState(false);
   const [supabaseHydrated, setSupabaseHydrated] = useState(false);
@@ -582,6 +587,7 @@ export default function App() {
         if (session?.user) {
           syncSupabaseUser(session.user);
         }
+        setRecoverySessionActive(true);
         setAuthInitialMode('reset');
         setAuthModalOpen(true);
         return;
@@ -2108,6 +2114,8 @@ export default function App() {
         onDeletePriceAlert={handleDeletePriceAlert}
         onSaveVehicleNote={handleSaveVehicleNote}
         onClearRecentlyViewed={handleClearRecentlyViewed}
+        recoverySessionActive={recoverySessionActive}
+        onClearRecoverySession={() => setRecoverySessionActive(false)}
         onAuthVerified={(message) => {
           setAuthModalOpen(false);
           setAuthInitialMode('signin');

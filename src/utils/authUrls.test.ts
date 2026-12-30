@@ -1,14 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  FORGOT_PASSWORD_SUCCESS_MESSAGE,
   getAuthCallbackUrl,
+  getFriendlyPasswordUpdateError,
   getFriendlyVerificationError,
   getResetPasswordUrl,
   getSafeAppOrigin,
   isDuplicateSignupError,
+  isForgotPasswordTemporaryError,
   isRateLimitError,
   isUnverifiedEmailError,
+  isValidEmail,
   parseAuthCallbackParams,
+  RESET_INVALID_LINK_MESSAGE,
+  RESET_SAME_PASSWORD_MESSAGE,
+  RESET_UPDATE_ERROR_MESSAGE,
+  RESET_WEAK_PASSWORD_MESSAGE,
   VERIFICATION_EXPIRED_MESSAGE,
   VERIFICATION_INVALID_MESSAGE,
 } from './authUrls.ts';
@@ -79,4 +87,53 @@ test('auth error classifiers detect unverified, duplicate, and rate-limited resp
   assert.equal(isRateLimitError({ status: 429 }), true);
   assert.equal(isRateLimitError({ code: 'over_email_send_rate_limit' }), true);
   assert.equal(isRateLimitError({ message: 'Invalid credentials' }), false);
+});
+
+test('isValidEmail and forgot-password helpers handle format and safe error classification', () => {
+  assert.equal(isValidEmail('buyer@chembecars.zm'), true);
+  assert.equal(isValidEmail('  buyer+1@example.com  '), true);
+  assert.equal(isValidEmail(''), false);
+  assert.equal(isValidEmail('not-an-email'), false);
+  assert.equal(isValidEmail('user@domain'), false);
+  assert.equal(isValidEmail('user@ domain.com'), false);
+
+  assert.equal(isForgotPasswordTemporaryError({ status: 429 }), true);
+  assert.equal(isForgotPasswordTemporaryError({ code: 'over_email_send_rate_limit' }), true);
+  assert.equal(isForgotPasswordTemporaryError({ status: 503 }), true);
+  assert.equal(isForgotPasswordTemporaryError({ name: 'AuthRetryableFetchError' }), true);
+  assert.equal(isForgotPasswordTemporaryError({ message: 'Failed to fetch' }), true);
+  assert.equal(isForgotPasswordTemporaryError({ message: 'User not found' }), false);
+  assert.equal(isForgotPasswordTemporaryError({ status: 400 }), false);
+
+  assert.equal(
+    FORGOT_PASSWORD_SUCCESS_MESSAGE,
+    "If an account exists for this email, we've sent password reset instructions."
+  );
+});
+
+test('getFriendlyPasswordUpdateError maps Supabase errors without leaking raw text', () => {
+  assert.deepEqual(getFriendlyPasswordUpdateError({ code: 'same_password' }), {
+    kind: 'same_password',
+    message: RESET_SAME_PASSWORD_MESSAGE,
+  });
+  assert.deepEqual(
+    getFriendlyPasswordUpdateError({ message: 'New password should be different from the old password.' }),
+    { kind: 'same_password', message: RESET_SAME_PASSWORD_MESSAGE }
+  );
+  assert.deepEqual(getFriendlyPasswordUpdateError({ code: 'weak_password' }), {
+    kind: 'weak_password',
+    message: RESET_WEAK_PASSWORD_MESSAGE,
+  });
+  assert.deepEqual(getFriendlyPasswordUpdateError({ name: 'AuthSessionMissingError' }), {
+    kind: 'session_expired',
+    message: RESET_INVALID_LINK_MESSAGE,
+  });
+  assert.equal(getFriendlyPasswordUpdateError({ status: 429 }).kind, 'rate_limit');
+
+  const rawFallback = getFriendlyPasswordUpdateError({
+    message: 'Internal database constraint xyz_secret_detail failed',
+  });
+  assert.equal(rawFallback.kind, 'generic');
+  assert.equal(rawFallback.message, RESET_UPDATE_ERROR_MESSAGE);
+  assert.equal(rawFallback.message.includes('xyz_secret_detail'), false);
 });

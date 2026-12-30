@@ -4,16 +4,24 @@ import { supabase } from '../supabaseClient';
 import {
   CHECK_EMAIL_HEADING,
   CHECK_EMAIL_MESSAGE,
+  FORGOT_PASSWORD_ERROR_MESSAGE,
+  FORGOT_PASSWORD_SUCCESS_MESSAGE,
+  PASSWORD_MIN_LENGTH,
   RESEND_COOLDOWN_SECONDS,
   RESEND_RATE_LIMIT_MESSAGE,
   RESEND_SUCCESS_MESSAGE,
+  RESET_INVALID_LINK_MESSAGE,
+  RESET_PASSWORD_SUCCESS_MESSAGE,
   UNVERIFIED_SIGNIN_MESSAGE,
   getAuthCallbackUrl,
+  getFriendlyPasswordUpdateError,
   getFriendlyVerificationError,
   getResetPasswordUrl,
   isDuplicateSignupError,
+  isForgotPasswordTemporaryError,
   isRateLimitError,
   isUnverifiedEmailError,
+  isValidEmail,
   parseAuthCallbackParams,
 } from '../utils/authUrls';
 import { UserProfileView } from './UserProfileView';
@@ -67,6 +75,8 @@ interface AuthModalProps {
   onDeletePriceAlert: (id: string) => void;
   onSaveVehicleNote: (vehicleId: string, text: string) => void;
   onClearRecentlyViewed: () => void;
+  recoverySessionActive?: boolean;
+  onClearRecoverySession?: () => void;
   onAuthVerified?: (message: string) => void;
   onNotify?: (msg: string) => void;
 }
@@ -108,6 +118,8 @@ export function AuthModal({
   onDeletePriceAlert,
   onSaveVehicleNote,
   onClearRecentlyViewed,
+  recoverySessionActive = false,
+  onClearRecoverySession,
   onAuthVerified,
   onNotify,
 }: AuthModalProps) {
@@ -132,8 +144,10 @@ export function AuthModal({
   const [resendError, setResendError] = useState<string | null>(null);
   const [verifyState, setVerifyState] = useState<'idle' | 'verifying' | 'error'>('idle');
   const [verifyErrorText, setVerifyErrorText] = useState<string | null>(null);
+  const [recoveryState, setRecoveryState] = useState<'idle' | 'checking' | 'ready' | 'invalid'>('idle');
 
   const handledCallbackRef = useRef<string | null>(null);
+  const handledRecoveryRef = useRef<string | null>(null);
 
   // Countdown timer for Resend verification email cooldown
   useEffect(() => {
@@ -186,7 +200,16 @@ export function AuthModal({
       setNotice(null);
     } else if (initialMode === 'reset' || path === '/reset-password' || isRecoveryHash) {
       setMode('reset');
+      setRecoveryState((prev) =>
+        recoverySessionActive || prev === 'ready' ? 'ready' : 'checking'
+      );
       setNotice(null);
+    } else if (initialMode === 'forgot' || path === '/forgot-password') {
+      setMode('forgot');
+      setNotice(null);
+      if (savedEmail) {
+        setEmail(savedEmail);
+      }
     } else if (signupStatus === 'success' || signupStatus === 'pending') {
       setMode('check-email');
       if (prefilledEmail) {
@@ -201,7 +224,7 @@ export function AuthModal({
     } else if (resetStatus === 'success') {
       setMode('signin');
       if (prefilledEmail) setEmail(prefilledEmail);
-      setNotice('Your password has been updated. You can now sign in with your new password.');
+      setNotice(RESET_PASSWORD_SUCCESS_MESSAGE);
     } else {
       setMode(initialMode);
       setNotice(null);
@@ -219,7 +242,7 @@ export function AuthModal({
     setResendNotice(null);
     setResendError(null);
     setSubmitting(false);
-  }, [open, initialMode]);
+  }, [open, initialMode, recoverySessionActive]);
 
   const isMountedRef = useRef(true);
   useEffect(() => {
@@ -292,6 +315,7 @@ export function AuthModal({
             window.history.replaceState({}, '', '/reset-password');
             if (isMountedRef.current) {
               setVerifyState('idle');
+              setRecoveryState('ready');
               setMode('reset');
             }
             return;
@@ -339,6 +363,7 @@ export function AuthModal({
             window.history.replaceState({}, '', '/reset-password');
             if (isMountedRef.current) {
               setVerifyState('idle');
+              setRecoveryState('ready');
               setMode('reset');
             }
             return;
@@ -389,6 +414,88 @@ export function AuthModal({
     void runVerification();
   }, [open, mode, finishVerificationSuccess]);
 
+  // Promote reset view to ready immediately when Supabase broadcasts PASSWORD_RECOVERY
+  useEffect(() => {
+    if (open && mode === 'reset' && recoverySessionActive) {
+      setRecoveryState('ready');
+    }
+  }, [open, mode, recoverySessionActive]);
+
+  // Verify a real recovery session exists before showing the new-password form
+  useEffect(() => {
+    if (!open || mode !== 'reset') return;
+    if (recoverySessionActive || recoveryState === 'ready') {
+      if (recoveryState !== 'ready') setRecoveryState('ready');
+      return;
+    }
+
+    const recoveryKey = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (handledRecoveryRef.current === recoveryKey) return;
+    handledRecoveryRef.current = recoveryKey;
+
+    const verifyRecoveryLink = async () => {
+      setRecoveryState('checking');
+      const parsed = parseAuthCallbackParams(window.location.search, window.location.hash);
+
+      try {
+        if (parsed.hasError) {
+          window.history.replaceState({}, '', '/reset-password');
+          if (isMountedRef.current) setRecoveryState('invalid');
+          return;
+        }
+
+        // Recommended SPA flow: token_hash + type=recovery
+        if (parsed.tokenHash && parsed.type === 'recovery') {
+          const { data, error: otpError } = await supabase.auth.verifyOtp({
+            token_hash: parsed.tokenHash,
+            type: 'recovery',
+          });
+          window.history.replaceState({}, '', '/reset-password');
+          if (isMountedRef.current) {
+            setRecoveryState(!otpError && data.session ? 'ready' : 'invalid');
+          }
+          return;
+        }
+
+        // PKCE flow: ?code=... on /reset-password
+        if (parsed.code) {
+          const { data, error: exchangeError } = await supabase.auth.exchangeCodeForSession(
+            parsed.code
+          );
+          window.history.replaceState({}, '', '/reset-password');
+          if (isMountedRef.current) {
+            setRecoveryState(!exchangeError && data.session ? 'ready' : 'invalid');
+          }
+          return;
+        }
+
+        // Implicit hash fragment flow: #access_token=...&type=recovery
+        if (parsed.hasAccessToken && parsed.type === 'recovery') {
+          // Give Supabase JS a moment to process the URL fragment and emit PASSWORD_RECOVERY
+          await new Promise((resolve) => window.setTimeout(resolve, 600));
+          const { data } = await supabase.auth.getSession();
+          window.history.replaceState({}, '', '/reset-password');
+          if (isMountedRef.current) {
+            setRecoveryState(data.session ? 'ready' : 'invalid');
+          }
+          return;
+        }
+
+        // Direct visit, used link, or normal signed-in session without a recovery event
+        if (isMountedRef.current) {
+          setRecoveryState('invalid');
+        }
+      } catch {
+        window.history.replaceState({}, '', '/reset-password');
+        if (isMountedRef.current) {
+          setRecoveryState('invalid');
+        }
+      }
+    };
+
+    void verifyRecoveryLink();
+  }, [open, mode, recoverySessionActive, recoveryState]);
+
   if (!open) return null;
 
   const handleResendVerification = async (rawTargetEmail?: string) => {
@@ -396,7 +503,7 @@ export function AuthModal({
     setResendError(null);
     setResendNotice(null);
 
-    if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+    if (!isValidEmail(targetEmail)) {
       setResendError('Please enter a valid email address.');
       return;
     }
@@ -445,28 +552,38 @@ export function AuthModal({
 
     try {
       if (mode === 'forgot') {
+        if (!isValidEmail(trimmedEmail)) {
+          setError('Please enter a valid email address.');
+          return;
+        }
+
         const redirectTo = getResetPasswordUrl(
           window.location.origin,
           getConfiguredSiteUrl()
         );
-        const { error: resetError } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
-          redirectTo,
-        });
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+          trimmedEmail.toLowerCase(),
+          {
+            redirectTo,
+          }
+        );
 
-        if (resetError && isRateLimitError(resetError)) {
-          setError(RESEND_RATE_LIMIT_MESSAGE);
+        if (resetError && isForgotPasswordTemporaryError(resetError)) {
+          setError(FORGOT_PASSWORD_ERROR_MESSAGE);
           return;
         }
 
-        setNotice(
-          'If an account exists for that email address, we have sent a password reset link.'
-        );
+        setNotice(FORGOT_PASSWORD_SUCCESS_MESSAGE);
         return;
       }
 
       if (mode === 'reset') {
-        if (password.length < 6) {
-          setError('Password must be at least 6 characters long.');
+        if (recoveryState !== 'ready') {
+          setRecoveryState('invalid');
+          return;
+        }
+        if (password.length < PASSWORD_MIN_LENGTH) {
+          setError(`Password must be at least ${PASSWORD_MIN_LENGTH} characters long.`);
           return;
         }
         if (password !== confirmPassword) {
@@ -480,20 +597,27 @@ export function AuthModal({
         });
 
         if (updateError) {
-          setError(updateError.message);
+          const mapped = getFriendlyPasswordUpdateError(updateError);
+          if (mapped.kind === 'session_expired') {
+            onClearRecoverySession?.();
+            setRecoveryState('invalid');
+            return;
+          }
+          setError(mapped.message);
           return;
         }
 
+        // Sign out cleanly after password recovery so the user signs back in with the new password
         await supabase.auth.signOut();
-        const nextUrl = recoveryEmail
-          ? `/login?reset=success&email=${encodeURIComponent(recoveryEmail)}`
-          : '/login?reset=success';
-        window.history.replaceState({}, '', nextUrl);
+        onClearRecoverySession?.();
+        setRecoveryState('idle');
+        handledRecoveryRef.current = null;
+        window.history.replaceState({}, '', '/login?reset=success');
         setMode('signin');
         if (recoveryEmail) setEmail(recoveryEmail);
         setPassword('');
         setConfirmPassword('');
-        setNotice('Your password has been updated. You can now sign in with your new password.');
+        setNotice(RESET_PASSWORD_SUCCESS_MESSAGE);
         return;
       }
 
@@ -590,7 +714,11 @@ export function AuthModal({
       onClose();
       window.location.href = '/';
     } catch {
-      setError('Unable to reach authentication service. Please try again.');
+      setError(
+        mode === 'forgot'
+          ? FORGOT_PASSWORD_ERROR_MESSAGE
+          : 'Unable to reach authentication service. Please try again.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -652,7 +780,11 @@ export function AuthModal({
     >
       <div
         className={`w-full ${
-          currentUser && mode !== 'reset' && mode !== 'verify' && mode !== 'check-email'
+          currentUser &&
+          mode !== 'reset' &&
+          mode !== 'forgot' &&
+          mode !== 'verify' &&
+          mode !== 'check-email'
             ? 'max-w-2xl'
             : 'max-w-md'
         } max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant p-6 md:p-7 shadow-xl flex flex-col gap-5`}
@@ -675,7 +807,11 @@ export function AuthModal({
           </button>
         </div>
 
-        {currentUser && mode !== 'reset' && mode !== 'verify' && mode !== 'check-email' ? (
+        {currentUser &&
+        mode !== 'reset' &&
+        mode !== 'forgot' &&
+        mode !== 'verify' &&
+        mode !== 'check-email' ? (
           <UserProfileView
             currentUser={currentUser}
             currency={currency}
@@ -790,6 +926,56 @@ export function AuthModal({
               Back to Sign In
             </button>
           </div>
+        ) : mode === 'reset' && recoveryState !== 'ready' ? (
+          recoveryState === 'checking' || recoveryState === 'idle' ? (
+            <div className="py-6 flex flex-col items-center gap-3 text-center">
+              <Loader2 className="w-8 h-8 animate-spin text-light-primary" aria-hidden="true" />
+              <p className="font-body text-[14px] text-light-on-surface-variant">
+                Checking your password reset link...
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4">
+              <p
+                role="alert"
+                className="rounded-lg bg-light-error-container/70 border border-light-error/30 px-3.5 py-2.5 font-body text-[13px] text-light-on-error-container"
+              >
+                {RESET_INVALID_LINK_MESSAGE}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  onClearRecoverySession?.();
+                  handledRecoveryRef.current = null;
+                  setRecoveryState('idle');
+                  setPassword('');
+                  setConfirmPassword('');
+                  setError(null);
+                  setNotice(null);
+                  window.history.replaceState({}, '', '/forgot-password');
+                  setMode('forgot');
+                }}
+                className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label text-[14px] font-semibold hover:bg-light-primary-container transition-colors cursor-pointer"
+              >
+                Request a new password reset link
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClearRecoverySession?.();
+                  handledRecoveryRef.current = null;
+                  setRecoveryState('idle');
+                  window.history.replaceState({}, '', '/login');
+                  setMode('signin');
+                  setError(null);
+                  setNotice(null);
+                }}
+                className="font-label text-[13px] font-semibold text-light-primary hover:underline cursor-pointer text-center"
+              >
+                Back to Sign In
+              </button>
+            </div>
+          )
         ) : (
           <>
             {(mode === 'signin' || mode === 'signup') && (
@@ -841,7 +1027,7 @@ export function AuthModal({
 
             {mode === 'reset' && (
               <p className="font-body text-[13px] text-light-on-surface-variant">
-                Choose a new password for your account (at least 6 characters).
+                Choose a new password for your account. Password must be at least {PASSWORD_MIN_LENGTH} characters long.
               </p>
             )}
 
@@ -855,7 +1041,11 @@ export function AuthModal({
               </p>
             )}
 
-            <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
+            <form
+              onSubmit={handleSubmit}
+              noValidate={mode === 'forgot' || mode === 'reset'}
+              className="flex flex-col gap-3.5"
+            >
               {mode === 'signup' && (
                 <label className="flex flex-col gap-1.5">
                   <span className="font-label text-[12px] font-semibold text-light-on-surface">
@@ -903,6 +1093,9 @@ export function AuthModal({
                       <button
                         type="button"
                         onClick={() => {
+                          if (window.location.pathname.toLowerCase() === '/login') {
+                            window.history.replaceState({}, '', '/forgot-password');
+                          }
                           setMode('forgot');
                           setPassword('');
                           setShowPassword(false);
@@ -1011,20 +1204,21 @@ export function AuthModal({
               <button
                 type="submit"
                 disabled={submitting}
-                className="mt-1 w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label text-[14px] font-semibold hover:bg-light-primary-container transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                className="mt-1 w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label text-[14px] font-semibold hover:bg-light-primary-container transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
               >
+                {submitting && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
                 {submitting
                   ? mode === 'signup'
                     ? 'Creating account...'
                     : mode === 'forgot'
-                    ? 'Sending reset link...'
+                    ? 'Sending reset instructions...'
                     : mode === 'reset'
                     ? 'Updating password...'
                     : 'Signing in...'
                   : mode === 'signup'
                   ? "Create Chembe's Cars Account"
                   : mode === 'forgot'
-                  ? 'Send Reset Link'
+                  ? 'Send Reset Instructions'
                   : mode === 'reset'
                   ? 'Update Password'
                   : 'Sign In to Account'}
@@ -1034,7 +1228,19 @@ export function AuthModal({
                 <button
                   type="button"
                   onClick={() => {
+                    if (mode === 'reset') {
+                      onClearRecoverySession?.();
+                      handledRecoveryRef.current = null;
+                      setRecoveryState('idle');
+                    }
+                    if (
+                      window.location.pathname.toLowerCase() === '/forgot-password' ||
+                      window.location.pathname.toLowerCase() === '/reset-password'
+                    ) {
+                      window.history.replaceState({}, '', '/login');
+                    }
                     setMode('signin');
+                    setPassword('');
                     setConfirmPassword('');
                     setError(null);
                     setNotice(null);
