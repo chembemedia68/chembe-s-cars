@@ -157,6 +157,7 @@ export interface InquiryRecord {
   yard?: Exclude<YardLocation, 'all'>;
   preferredDate?: string;
   preferredTime?: string;
+  customerEmail?: string;
   status?: InquiryStatus;
   createdAt: string;
 }
@@ -170,6 +171,7 @@ export interface TestDriveBooking {
   timeSlot: string;
   name: string;
   phone: string;
+  customerEmail?: string;
   notes?: string;
   status?: TestDriveStatus;
   createdAt: string;

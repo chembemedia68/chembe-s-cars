@@ -281,6 +281,7 @@ function mapTestDriveFromRow(row: Record<string, unknown>): TestDriveBooking {
     timeSlot: String(row.time_slot ?? ''),
     name: String(row.name ?? ''),
     phone: String(row.phone ?? ''),
+    customerEmail: row.customer_email ? String(row.customer_email) : undefined,
     notes: row.notes ? String(row.notes) : undefined,
     status,
     createdAt: row.created_at ? String(row.created_at) : new Date().toISOString(),
@@ -302,6 +303,7 @@ function mapInquiryFromRow(row: Record<string, unknown>): InquiryRecord {
     yard,
     preferredDate: row.preferred_date ? String(row.preferred_date) : undefined,
     preferredTime: row.preferred_time ? String(row.preferred_time) : undefined,
+    customerEmail: row.customer_email ? String(row.customer_email) : undefined,
     status,
     createdAt: row.created_at ? String(row.created_at) : new Date().toISOString(),
   };
@@ -837,6 +839,7 @@ export async function createTestDriveDb(booking: TestDriveBooking): Promise<bool
     time_slot: booking.timeSlot,
     name: booking.name,
     phone: booking.phone,
+    ...(booking.customerEmail?.trim() ? { customer_email: booking.customerEmail.trim().toLowerCase() } : {}),
     notes: booking.notes ?? null,
     status: booking.status ?? 'scheduled',
   });
@@ -888,6 +891,7 @@ export async function createInquiryDb(inquiry: InquiryRecord): Promise<boolean> 
     yard: inquiry.yard ?? null,
     preferred_date: inquiry.preferredDate ?? null,
     preferred_time: inquiry.preferredTime ?? null,
+    ...(inquiry.customerEmail?.trim() ? { customer_email: inquiry.customerEmail.trim().toLowerCase() } : {}),
     status: inquiry.status ?? 'new',
   });
   if (error) {
@@ -1170,18 +1174,6 @@ export async function deleteSellRequestDb(id: string): Promise<boolean> {
   return true;
 }
 
-// -----------------------------------------------------------------------------
-// Email Notifications via Supabase Edge Function (send-notification)
-// -----------------------------------------------------------------------------
-export async function sendEmailNotification(
-  type: 'inquiry' | 'reservation' | 'test_drive' | 'sell_request',
-  payload: Record<string, unknown>
-): Promise<void> {
-  try {
-    await supabase.functions.invoke('send-notification', {
-      body: { type, payload },
-    });
-  } catch {
-    // Non-blocking: silently ignore when Edge Function is not deployed yet
-  }
-}
+// Transactional emails are triggered strictly server-side by Supabase Database Webhooks
+// targeting the send-notification Edge Function (never from the browser).
+

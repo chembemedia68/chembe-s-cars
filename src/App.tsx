@@ -42,7 +42,6 @@ import {
   deleteVehicleDb,
   loadSupabaseStoreData,
   releaseReservationVehiclesDb,
-  sendEmailNotification,
   touchLastLoginDb,
   updateAppSettingsDb,
   updateDeliveryRateDb,
@@ -918,18 +917,6 @@ export default function App() {
       setReservedIds([]);
       setLastOrder(newOrder);
       void createReservationDb(newOrder);
-      void sendEmailNotification('reservation', {
-        reference: newOrder.reference,
-        customerName: newOrder.customerName,
-        customerEmail: newOrder.customerEmail,
-        totalZmw: newOrder.totalZmw,
-        holdUntil: newOrder.holdUntil,
-        vehicles: newOrder.vehicles,
-        depositMethod: newOrder.depositMethod,
-        depositAmountZmw: newOrder.depositAmountZmw,
-        depositPhone: newOrder.depositPhone,
-        depositReference: newOrder.depositReference,
-      });
       const toastMessage =
         newOrder.depositMethod === 'lenco'
           ? newOrder.depositStatus === 'confirmed'
@@ -947,21 +934,6 @@ export default function App() {
     (request: SellRequestRecord) => {
       setSellRequests((prev) => [request, ...prev.filter((item) => item.id !== request.id)]);
       void createSellRequestDb(request);
-      void sendEmailNotification('sell_request', {
-        id: request.id,
-        sellerName: request.sellerName,
-        sellerPhone: request.sellerPhone,
-        sellerEmail: request.sellerEmail,
-        make: request.make,
-        model: request.model,
-        year: request.year,
-        category: request.category,
-        yard: request.yard,
-        mileageKm: request.mileageKm,
-        askingPriceZmw: request.askingPriceZmw,
-        fuel: request.fuel,
-        description: request.description,
-      });
       showToast(`Sell request ${request.id} sent to Chembe’s Cars for review.`);
     },
     [showToast]
@@ -1738,19 +1710,12 @@ export default function App() {
         phone: data.phone,
         message: data.message,
         vehicleId: data.vehicleId,
+        customerEmail: currentUser?.email,
         status: 'new',
         createdAt: new Date().toISOString(),
       };
       setInquiries((prev) => [record, ...prev]);
       void createInquiryDb(record);
-      void sendEmailNotification('inquiry', {
-        id: record.id,
-        name: record.name,
-        phone: record.phone,
-        message: record.message,
-        vehicleId: record.vehicleId,
-        customerEmail: currentUser?.email,
-      });
       showToast(`Inquiry #${record.id} submitted.`);
     },
     [inquiries.length, currentUser?.email, showToast]
@@ -1761,22 +1726,12 @@ export default function App() {
       const booking: TestDriveBooking = {
         ...data,
         id: `TD-${String(300 + testDrives.length + 1)}`,
+        customerEmail: currentUser?.email,
         status: 'scheduled',
         createdAt: new Date().toISOString(),
       };
       setTestDrives((prev) => [booking, ...prev]);
       void createTestDriveDb(booking);
-      void sendEmailNotification('test_drive', {
-        id: booking.id,
-        name: booking.name,
-        phone: booking.phone,
-        vehicleTitle: booking.vehicleTitle,
-        yard: booking.yard,
-        date: booking.date,
-        timeSlot: booking.timeSlot,
-        notes: booking.notes,
-        customerEmail: currentUser?.email,
-      });
       showToast(`Test drive scheduled (${booking.date} · ${booking.timeSlot}).`);
     },
     [testDrives.length, currentUser?.email, showToast]
