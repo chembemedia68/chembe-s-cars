@@ -422,6 +422,8 @@ export function CompareModal({
                     const status = getVehicleStatus(car.id);
                     const isReserved = status === 'Reserved';
                     const isConfirmed = status === 'Confirmed';
+                    const isSold = status === 'Sold';
+                    const isUnavailable = isConfirmed || isSold;
 
                     return (
                       <td
@@ -431,17 +433,19 @@ export function CompareModal({
                         <div className="flex flex-col gap-2">
                           <button
                             type="button"
-                            disabled={isConfirmed}
+                            disabled={isUnavailable}
                             onClick={() => onToggleReserve(car)}
                             className={`w-full min-h-[40px] px-3 py-2 rounded-lg font-label text-[13px] font-semibold transition-colors whitespace-nowrap ${
-                              isConfirmed
+                              isUnavailable
                                 ? 'bg-light-surface-container text-light-on-surface-variant cursor-not-allowed'
                                 : isReserved
                                 ? 'bg-light-secondary-container text-light-on-secondary-container hover:bg-brand-gold cursor-pointer'
                                 : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container cursor-pointer'
                             }`}
                           >
-                            {isConfirmed
+                            {isSold
+                              ? 'Sold'
+                              : isConfirmed
                               ? 'Hold Confirmed'
                               : isReserved
                               ? 'Reserved (Remove)'

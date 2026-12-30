@@ -18,7 +18,11 @@ import { ToolsAndRecentSection } from './components/ToolsAndRecentSection';
 import { TradeInModal } from './components/TradeInModal';
 import { VehicleDetailModal } from './components/VehicleDetailModal';
 import { INITIAL_FLEET } from './data/fleetData';
-import { healSeededVehicleImages, hydrateFleetFromRemote } from './utils/fleetHydration';
+import {
+  healSeededVehicleImages,
+  hydrateFleetFromRemote,
+  matchesFleetPriceFilter,
+} from './utils/fleetHydration';
 import { convertSellRequestToVehicle } from './utils/sellRequests';
 import { supabase } from './supabaseClient';
 import { deleteAppFile, isStoragePath } from './lib/supabaseStorage';
@@ -98,6 +102,7 @@ const MAX_RECENT = 4;
 const STORAGE_KEYS = {
   reservedIds: 'chembes_cars_reserved_ids_v1',
   confirmedIds: 'chembes_cars_confirmed_ids_v1',
+  soldIds: 'chembes_cars_sold_ids_v1',
   compareIds: 'chembes_cars_compare_ids_v1',
   favoriteIds: 'chembes_cars_favorite_ids_v1',
   recentIds: 'chembes_cars_recent_ids_v1',
@@ -236,6 +241,7 @@ export default function App() {
   const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [fuelFilter, setFuelFilter] = useState<FuelFilter>('all');
   const [maxPriceZmw, setMaxPriceZmw] = useState(2000000);
+  const [statusFilter, setStatusFilter] = useState<'all' | VehicleStatus>('all');
   const [savedOnly, setSavedOnly] = useState(false);
 
   // Admin & global database state (hidden route: #admin, ?admin=1, or Ctrl/Cmd+Shift+A)
@@ -262,6 +268,9 @@ export default function App() {
   );
   const [confirmedIds, setConfirmedIds] = useState<string[]>(() =>
     readStorage<string[]>(STORAGE_KEYS.confirmedIds, [])
+  );
+  const [soldIds, setSoldIds] = useState<string[]>(() =>
+    readStorage<string[]>(STORAGE_KEYS.soldIds, [])
   );
   const [compareIds, setCompareIds] = useState<string[]>(() =>
     readStorage<string[]>(STORAGE_KEYS.compareIds, []).slice(0, MAX_COMPARE)
@@ -377,6 +386,7 @@ export default function App() {
       window.localStorage.setItem(STORAGE_KEYS.tradeInCredit, JSON.stringify(tradeInCreditZmw));
       window.localStorage.setItem(STORAGE_KEYS.reservedIds, JSON.stringify(reservedIds));
       window.localStorage.setItem(STORAGE_KEYS.confirmedIds, JSON.stringify(confirmedIds));
+      window.localStorage.setItem(STORAGE_KEYS.soldIds, JSON.stringify(soldIds));
       window.localStorage.setItem(STORAGE_KEYS.compareIds, JSON.stringify(compareIds));
       window.localStorage.setItem(STORAGE_KEYS.favoriteIds, JSON.stringify(favoriteIds));
       window.localStorage.setItem(STORAGE_KEYS.recentIds, JSON.stringify(recentIds));
@@ -406,6 +416,7 @@ export default function App() {
     tradeInCreditZmw,
     reservedIds,
     confirmedIds,
+    soldIds,
     compareIds,
     favoriteIds,
     recentIds,
@@ -551,6 +562,7 @@ export default function App() {
         if (payload.vehicleNotes) setVehicleNotes(payload.vehicleNotes);
         if (payload.reservedVehicleIdsFromDb) setReservedIds(payload.reservedVehicleIdsFromDb);
         if (payload.confirmedVehicleIdsFromDb) setConfirmedIds(payload.confirmedVehicleIdsFromDb);
+        if (payload.soldVehicleIdsFromDb) setSoldIds(payload.soldVehicleIdsFromDb);
         if (payload.preferences) {
           setFavoriteIds(payload.preferences.favoriteIds);
           setRecentIds(payload.preferences.recentIds.slice(0, MAX_RECENT));
@@ -737,11 +749,12 @@ export default function App() {
 
   const getVehicleStatus = useCallback(
     (id: string): VehicleStatus => {
+      if (soldIds.includes(id)) return 'Sold';
       if (confirmedIds.includes(id)) return 'Confirmed';
       if (reservedIds.includes(id)) return 'Reserved';
       return 'Available';
     },
-    [confirmedIds, reservedIds]
+    [soldIds, confirmedIds, reservedIds]
   );
 
   // Filter + Sort fleet
@@ -750,7 +763,8 @@ export default function App() {
     const matched = vehicles.filter((car) => {
       const matchesCat = category === 'all' || car.category === category;
       const matchesYard = yard === 'all' || car.yard === yard;
-      const matchesPrice = car.priceZmw <= maxPriceZmw;
+      const matchesPrice = matchesFleetPriceFilter(car.priceZmw, maxPriceZmw);
+      const matchesStatus = statusFilter === 'all' || getVehicleStatus(car.id) === statusFilter;
       const matchesFuel =
         fuelFilter === 'all' || car.fuel.toLowerCase().includes(fuelFilter.toLowerCase());
       const matchesSaved =
@@ -762,7 +776,13 @@ export default function App() {
         car.yard.toLowerCase().includes(q) ||
         car.id.toLowerCase().includes(q);
       return (
-        matchesCat && matchesYard && matchesPrice && matchesFuel && matchesSaved && matchesQuery
+        matchesCat &&
+        matchesYard &&
+        matchesPrice &&
+        matchesStatus &&
+        matchesFuel &&
+        matchesSaved &&
+        matchesQuery
       );
     });
 
@@ -780,6 +800,8 @@ export default function App() {
     sortBy,
     fuelFilter,
     maxPriceZmw,
+    statusFilter,
+    getVehicleStatus,
     savedOnly,
     favoriteIds,
     settings.favoritesWatchlist,
@@ -864,7 +886,7 @@ export default function App() {
 
   const handleToggleReserve = useCallback(
     (vehicle: Vehicle) => {
-      if (confirmedIds.includes(vehicle.id)) return;
+      if (confirmedIds.includes(vehicle.id) || soldIds.includes(vehicle.id)) return;
       setLastOrder(null);
       setReservedIds((prev) => {
         if (prev.includes(vehicle.id)) {
@@ -875,7 +897,7 @@ export default function App() {
         return [...prev, vehicle.id];
       });
     },
-    [confirmedIds, showToast]
+    [confirmedIds, soldIds, showToast]
   );
 
   const handleRemoveFromCart = useCallback(
@@ -983,7 +1005,11 @@ export default function App() {
         : baseId;
       const vehicle = convertSellRequestToVehicle(request, uniqueId);
       setVehicles((prev) => [vehicle, ...prev]);
-      void createVehicleDb(vehicle);
+      void createVehicleDb(vehicle, 'Available').then((res) => {
+        if (!res.ok) {
+          showToast(`Saved locally, but Supabase sync failed: ${res.error}`);
+        }
+      });
       setSellRequests((prev) =>
         prev.map((item) =>
           item.id === request.id
@@ -1040,6 +1066,7 @@ export default function App() {
       setVehicles((prev) => prev.filter((item) => item.id !== id));
       setReservedIds((prev) => prev.filter((r) => r !== id));
       setConfirmedIds((prev) => prev.filter((c) => c !== id));
+      setSoldIds((prev) => prev.filter((s) => s !== id));
       setCompareIds((prev) => prev.filter((c) => c !== id));
       setFavoriteIds((prev) => prev.filter((f) => f !== id));
       setRecentIds((prev) => prev.filter((r) => r !== id));
@@ -1331,41 +1358,67 @@ export default function App() {
     void updateAppSettingsDb(next);
   }, []);
 
+  const applyVehicleStatusState = useCallback((id: string, status: VehicleStatus) => {
+    setReservedIds((prev) => {
+      const without = prev.filter((item) => item !== id);
+      return status === 'Reserved' ? [...without, id] : without;
+    });
+    setConfirmedIds((prev) => {
+      const without = prev.filter((item) => item !== id);
+      return status === 'Confirmed' ? [...without, id] : without;
+    });
+    setSoldIds((prev) => {
+      const without = prev.filter((item) => item !== id);
+      return status === 'Sold' ? [...without, id] : without;
+    });
+  }, []);
+
   const handleSaveVehicle = useCallback(
-    (vehicle: Vehicle, isNew: boolean) => {
+    (vehicle: Vehicle, isNew: boolean, status?: VehicleStatus) => {
       setVehicles((prev) => {
-        if (isNew) return [vehicle, ...prev];
+        if (isNew) {
+          const withoutDup = prev.filter((v) => v.id !== vehicle.id);
+          return [vehicle, ...withoutDup];
+        }
         return prev.map((v) => (v.id === vehicle.id ? vehicle : v));
       });
       if (selectedVehicle?.id === vehicle.id) {
         setSelectedVehicle(vehicle);
       }
+      if (status) {
+        applyVehicleStatusState(vehicle.id, status);
+      }
+      const nextStatus: VehicleStatus = status ?? getVehicleStatus(vehicle.id);
       if (isNew) {
-        void createVehicleDb(vehicle);
+        void createVehicleDb(vehicle, nextStatus).then((res) => {
+          if (!res.ok) {
+            showToast(`Added locally, but Supabase sync failed: ${res.error}`);
+          }
+        });
       } else {
-        void updateVehicleDb(vehicle);
+        void updateVehicleDb(vehicle, status).then((res) => {
+          if (!res.ok) {
+            showToast(`Updated locally, but Supabase sync failed: ${res.error}`);
+          }
+        });
       }
       showToast(isNew ? `Added ${vehicle.title} (${vehicle.id}).` : `Updated ${vehicle.title}.`);
     },
-    [selectedVehicle, showToast]
+    [selectedVehicle, applyVehicleStatusState, getVehicleStatus, showToast]
   );
 
   const handleSetVehicleStatus = useCallback(
     (id: string, status: VehicleStatus) => {
-      if (status === 'Available') {
-        setReservedIds((prev) => prev.filter((item) => item !== id));
-        setConfirmedIds((prev) => prev.filter((item) => item !== id));
-      } else if (status === 'Reserved') {
-        setConfirmedIds((prev) => prev.filter((item) => item !== id));
-        setReservedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
-      } else {
-        setReservedIds((prev) => prev.filter((item) => item !== id));
-        setConfirmedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
-      }
-      void updateVehicleStatusDb(id, status);
+      applyVehicleStatusState(id, status);
+      const fallbackVehicle = vehicles.find((v) => v.id === id);
+      void updateVehicleStatusDb(id, status, fallbackVehicle).then((res) => {
+        if (!res.ok) {
+          showToast(`Updated locally, but Supabase sync failed: ${res.error}`);
+        }
+      });
       showToast(`${id} marked ${status}.`);
     },
-    [showToast]
+    [applyVehicleStatusState, vehicles, showToast]
   );
 
   const handleSaveUser = useCallback(
@@ -1566,6 +1619,7 @@ export default function App() {
       deliveryRates,
       reservedIds,
       confirmedIds,
+      soldIds,
       favoriteIds,
       recentIds,
     };
@@ -1593,6 +1647,7 @@ export default function App() {
     deliveryRates,
     reservedIds,
     confirmedIds,
+    soldIds,
     favoriteIds,
     recentIds,
     showToast,
@@ -1638,6 +1693,9 @@ export default function App() {
         if (Array.isArray(parsed.confirmedIds)) {
           setConfirmedIds(parsed.confirmedIds as string[]);
         }
+        if (Array.isArray(parsed.soldIds)) {
+          setSoldIds(parsed.soldIds as string[]);
+        }
         if (Array.isArray(parsed.favoriteIds)) {
           setFavoriteIds(parsed.favoriteIds as string[]);
         }
@@ -1665,6 +1723,7 @@ export default function App() {
     setSellRequests([]);
     setReservedIds([]);
     setConfirmedIds([]);
+    setSoldIds([]);
     setCompareIds([]);
     setFavoriteIds([]);
     setRecentIds([]);
@@ -1777,6 +1836,7 @@ export default function App() {
     setSortBy('featured');
     setFuelFilter('all');
     setMaxPriceZmw(2000000);
+    setStatusFilter('all');
     setSavedOnly(false);
   }, []);
 
@@ -1899,6 +1959,8 @@ export default function App() {
           sortBy={sortBy}
           fuelFilter={fuelFilter}
           maxPriceZmw={maxPriceZmw}
+          statusFilter={statusFilter}
+          allVehicles={vehicles}
           savedOnly={savedOnly}
           favoriteIds={favoriteIds}
           compareIds={compareIds}
@@ -1910,6 +1972,7 @@ export default function App() {
           onSortChange={setSortBy}
           onFuelChange={setFuelFilter}
           onMaxPriceChange={setMaxPriceZmw}
+          onStatusFilterChange={setStatusFilter}
           onSavedOnlyChange={setSavedOnly}
           onResetFilters={handleResetFilters}
           onToggleReserve={handleToggleReserve}

@@ -33,6 +33,7 @@ import {
   uploadMultipleAppFiles,
 } from '../lib/supabaseStorage';
 import { formatKm, formatMoney } from '../utils/currency';
+import { getNextVehicleId } from '../utils/fleetHydration';
 import { getPendingSellRequestCount } from '../utils/sellRequests';
 import { AdminSellRequestsTab } from './AdminSellRequestsTab';
 import { SafeImage } from './SafeImage';
@@ -82,7 +83,7 @@ interface AdminConsoleProps {
   onExit: () => void;
   onAdminLogin: (email: string, password: string) => string | null;
   onUpdateSettings: (next: FeatureSettings) => void;
-  onSaveVehicle: (vehicle: Vehicle, isNew: boolean) => void;
+  onSaveVehicle: (vehicle: Vehicle, isNew: boolean, status?: VehicleStatus) => void;
   onDeleteVehicle: (id: string) => void;
   onSetVehicleStatus: (id: string, status: VehicleStatus) => void;
   onSaveUser: (user: UserAccount, isNew: boolean) => string | null;
@@ -252,7 +253,9 @@ export function AdminConsole({
 
   // Fleet filters & editor
   const [fleetSearch, setFleetSearch] = useState('');
+  const [fleetStatusFilter, setFleetStatusFilter] = useState<'all' | VehicleStatus>('all');
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
+  const [editingVehicleStatus, setEditingVehicleStatus] = useState<VehicleStatus>('Available');
   const [isNewVehicle, setIsNewVehicle] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [imageUploadError, setImageUploadError] = useState<string | null>(null);
@@ -278,16 +281,27 @@ export function AdminConsole({
     });
   }, [accounts, userSearch, userRoleFilter, userStatusFilter]);
 
+  const fleetStatusCounts = useMemo(() => {
+    const counts = { Available: 0, Reserved: 0, Sold: 0, Confirmed: 0 };
+    for (const car of vehicles) {
+      counts[getVehicleStatus(car.id)] += 1;
+    }
+    return counts;
+  }, [vehicles, getVehicleStatus]);
+
   const filteredFleet = useMemo(() => {
     const q = fleetSearch.trim().toLowerCase();
-    return vehicles.filter(
-      (car) =>
+    return vehicles.filter((car) => {
+      const matchesStatus =
+        fleetStatusFilter === 'all' || getVehicleStatus(car.id) === fleetStatusFilter;
+      const matchesQuery =
         !q ||
         car.title.toLowerCase().includes(q) ||
         car.id.toLowerCase().includes(q) ||
-        car.yard.toLowerCase().includes(q)
-    );
-  }, [vehicles, fleetSearch]);
+        car.yard.toLowerCase().includes(q);
+      return matchesStatus && matchesQuery;
+    });
+  }, [vehicles, fleetSearch, fleetStatusFilter, getVehicleStatus]);
 
   const totalFleetValueZmw = useMemo(
     () => vehicles.reduce((sum, car) => sum + car.priceZmw, 0),
@@ -370,9 +384,10 @@ export function AdminConsole({
 
   const handleOpenAddVehicle = () => {
     setIsNewVehicle(true);
+    setEditingVehicleStatus('Available');
     setImageUploadError(null);
     setEditingVehicle({
-      id: `ZM-${String(105 + vehicles.length)}`,
+      id: getNextVehicleId(vehicles),
       title: '',
       shortTitle: '',
       year: new Date().getFullYear(),
@@ -415,7 +430,8 @@ export function AdminConsole({
         shortTitle: editingVehicle.shortTitle.trim() || title,
         yardAddress: YARD_ADDRESS_MAP[editingVehicle.yard],
       },
-      isNewVehicle
+      isNewVehicle,
+      editingVehicleStatus
     );
     setEditingVehicle(null);
     setImageUploadError(null);
@@ -993,6 +1009,13 @@ export function AdminConsole({
                   <p className="font-body text-[14px] text-light-on-surface-variant">
                     Add, edit, price, or update availability across all yards.
                   </p>
+                  <p className="font-mono text-[12px] text-light-on-surface-variant mt-1 tabular-nums">
+                    {vehicles.length} total · {fleetStatusCounts.Available} available ·{' '}
+                    {fleetStatusCounts.Reserved} reserved · {fleetStatusCounts.Sold} sold
+                    {fleetStatusCounts.Confirmed > 0
+                      ? ` · ${fleetStatusCounts.Confirmed} confirmed`
+                      : ''}
+                  </p>
                 </div>
 
                 <button
@@ -1005,18 +1028,33 @@ export function AdminConsole({
                 </button>
               </div>
 
-              <div className="relative max-w-sm">
-                <Search
-                  className="w-4 h-4 text-light-on-surface-variant absolute left-3.5 top-1/2 -translate-y-1/2"
-                  aria-hidden="true"
-                />
-                <input
-                  type="search"
-                  value={fleetSearch}
-                  onChange={(e) => setFleetSearch(e.target.value)}
-                  placeholder="Search ID, title, or yard..."
-                  className="w-full rounded-lg border border-light-outline-variant bg-light-surface-container-lowest pl-10 pr-4 py-2 min-h-[40px] font-body text-[13px] focus:border-light-primary focus:outline-none"
-                />
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="relative flex-1 min-w-[220px] max-w-sm">
+                  <Search
+                    className="w-4 h-4 text-light-on-surface-variant absolute left-3.5 top-1/2 -translate-y-1/2"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={fleetSearch}
+                    onChange={(e) => setFleetSearch(e.target.value)}
+                    placeholder="Search ID, title, or yard..."
+                    className="w-full rounded-lg border border-light-outline-variant bg-light-surface-container-lowest pl-10 pr-4 py-2 min-h-[40px] font-body text-[13px] focus:border-light-primary focus:outline-none"
+                  />
+                </div>
+
+                <select
+                  value={fleetStatusFilter}
+                  onChange={(e) => setFleetStatusFilter(e.target.value as 'all' | VehicleStatus)}
+                  aria-label="Filter fleet by status"
+                  className="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 min-h-[40px] font-label text-[13px] font-semibold focus:border-light-primary focus:outline-none cursor-pointer"
+                >
+                  <option value="all">All statuses ({vehicles.length})</option>
+                  <option value="Available">Available ({fleetStatusCounts.Available})</option>
+                  <option value="Reserved">Reserved ({fleetStatusCounts.Reserved})</option>
+                  <option value="Sold">Sold ({fleetStatusCounts.Sold})</option>
+                  <option value="Confirmed">Confirmed ({fleetStatusCounts.Confirmed})</option>
+                </select>
               </div>
 
               <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant overflow-x-auto">
@@ -1066,6 +1104,7 @@ export function AdminConsole({
                             >
                               <option value="Available">Available</option>
                               <option value="Reserved">Reserved</option>
+                              <option value="Sold">Sold</option>
                               <option value="Confirmed">Confirmed</option>
                             </select>
                           </td>
@@ -1074,6 +1113,7 @@ export function AdminConsole({
                               type="button"
                               onClick={() => {
                                 setIsNewVehicle(false);
+                                setEditingVehicleStatus(getVehicleStatus(car.id));
                                 setImageUploadError(null);
                                 setEditingVehicle(car);
                               }}
@@ -1899,6 +1939,20 @@ export function AdminConsole({
                 <option value="Lusaka">Lusaka</option>
                 <option value="Kitwe">Kitwe</option>
                 <option value="Ndola">Ndola</option>
+              </select>
+            </label>
+
+            <label className="sm:col-span-2 flex flex-col gap-1">
+              <span className="font-label text-[12px] font-semibold">Live Inventory Status</span>
+              <select
+                value={editingVehicleStatus}
+                onChange={(e) => setEditingVehicleStatus(e.target.value as VehicleStatus)}
+                className="rounded-lg border border-light-outline-variant bg-light-surface px-3 py-2 text-[13px] font-semibold"
+              >
+                <option value="Available">Available</option>
+                <option value="Reserved">Reserved</option>
+                <option value="Sold">Sold</option>
+                <option value="Confirmed">Confirmed</option>
               </select>
             </label>
 

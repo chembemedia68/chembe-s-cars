@@ -38,6 +38,8 @@ interface FleetSectionProps {
   sortBy: SortOption;
   fuelFilter: FuelFilter;
   maxPriceZmw: number;
+  statusFilter: 'all' | VehicleStatus;
+  allVehicles: Vehicle[];
   savedOnly: boolean;
   favoriteIds: string[];
   compareIds: string[];
@@ -49,6 +51,7 @@ interface FleetSectionProps {
   onSortChange: (sort: SortOption) => void;
   onFuelChange: (fuel: FuelFilter) => void;
   onMaxPriceChange: (price: number) => void;
+  onStatusFilterChange: (status: 'all' | VehicleStatus) => void;
   onSavedOnlyChange: (saved: boolean) => void;
   onResetFilters: () => void;
   onToggleReserve: (vehicle: Vehicle) => void;
@@ -94,6 +97,8 @@ export function FleetSection({
   sortBy,
   fuelFilter,
   maxPriceZmw,
+  statusFilter,
+  allVehicles,
   savedOnly,
   favoriteIds,
   compareIds,
@@ -105,6 +110,7 @@ export function FleetSection({
   onSortChange,
   onFuelChange,
   onMaxPriceChange,
+  onStatusFilterChange,
   onSavedOnlyChange,
   onResetFilters,
   onToggleReserve,
@@ -120,7 +126,16 @@ export function FleetSection({
   const activeAdvancedCount =
     (fuelFilter !== 'all' ? 1 : 0) +
     (maxPriceZmw < 2000000 ? 1 : 0) +
+    (statusFilter !== 'all' ? 1 : 0) +
     (showFavorites && savedOnly ? 1 : 0);
+
+  const statusCounts = allVehicles.reduce(
+    (acc, car) => {
+      acc[getVehicleStatus(car.id)] += 1;
+      return acc;
+    },
+    { Available: 0, Reserved: 0, Sold: 0, Confirmed: 0 }
+  );
 
   return (
     <section
@@ -134,8 +149,16 @@ export function FleetSection({
             Live Inventory
           </h2>
           <p className="font-body text-[14px] md:text-[15px] text-light-on-surface-variant max-w-[58ch]">
-            Inspected vehicles ready for viewing across Lusaka, Kitwe, and Ndola.
+            Inspected vehicles across Lusaka, Kitwe, and Ndola — showing available, reserved, and
+            sold stock.
           </p>
+          {allVehicles.length > 0 && (
+            <p className="font-mono text-[12px] text-light-on-surface-variant tabular-nums">
+              {statusCounts.Available} available · {statusCounts.Reserved} reserved ·{' '}
+              {statusCounts.Sold} sold
+              {statusCounts.Confirmed > 0 ? ` · ${statusCounts.Confirmed} confirmed` : ''}
+            </p>
+          )}
         </div>
 
         <div className="flex items-center gap-4 shrink-0">
@@ -282,7 +305,27 @@ export function FleetSection({
 
         {/* Expandable Advanced Filter Row */}
         {showAdvanced && (
-          <div className="pt-3 border-t border-light-outline-variant/80 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <div className="pt-3 border-t border-light-outline-variant/80 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[12px] font-medium text-light-on-surface-variant">
+                Status
+              </span>
+              <select
+                value={statusFilter}
+                onChange={(e) => onStatusFilterChange(e.target.value as 'all' | VehicleStatus)}
+                aria-label="Filter by availability status"
+                className="w-full rounded-lg border border-light-outline-variant bg-light-surface-container-lowest px-3 h-10 font-label text-[13px] font-medium text-light-on-surface focus:border-light-primary focus:outline-none"
+              >
+                <option value="all">All statuses ({allVehicles.length})</option>
+                <option value="Available">Available ({statusCounts.Available})</option>
+                <option value="Reserved">Reserved ({statusCounts.Reserved})</option>
+                <option value="Sold">Sold ({statusCounts.Sold})</option>
+                {statusCounts.Confirmed > 0 && (
+                  <option value="Confirmed">Confirmed ({statusCounts.Confirmed})</option>
+                )}
+              </select>
+            </label>
+
             <label className="flex flex-col gap-1">
               <span className="font-label text-[12px] font-medium text-light-on-surface-variant">
                 Max price ({currency})
@@ -385,10 +428,14 @@ export function FleetSection({
             const status = getVehicleStatus(car.id);
             const isReserved = status === 'Reserved';
             const isConfirmed = status === 'Confirmed';
+            const isSold = status === 'Sold';
+            const isUnavailable = isConfirmed || isSold;
             const isCompared = compareIds.includes(car.id);
             const isFavorite = favoriteIds.includes(car.id);
 
-            const statusTextClass = isConfirmed
+            const statusTextClass = isSold
+              ? 'text-light-error'
+              : isConfirmed
               ? 'text-light-primary'
               : isReserved
               ? 'text-light-secondary'
@@ -455,8 +502,14 @@ export function FleetSection({
                     <div className="flex items-center justify-between gap-2 text-[12px]">
                       <div className="flex items-center gap-1.5 min-w-0 truncate">
                         <span className={`font-semibold ${statusTextClass}`}>
-                          {car.isUserListing ? 'Seller listing' : status}
+                          {status}
                         </span>
+                        {car.isUserListing && (
+                          <>
+                            <span className="text-light-outline" aria-hidden="true">·</span>
+                            <span className="text-light-on-surface-variant">Seller</span>
+                          </>
+                        )}
                         <span className="text-light-outline" aria-hidden="true">·</span>
                         <span className="text-light-on-surface-variant">{car.yard}</span>
                         <span className="text-light-outline" aria-hidden="true">·</span>
@@ -517,17 +570,19 @@ export function FleetSection({
                     <footer className="flex items-center gap-2">
                       <button
                         type="button"
-                        disabled={isConfirmed}
+                        disabled={isUnavailable}
                         onClick={() => onToggleReserve(car)}
                         className={`flex-1 inline-flex items-center justify-center px-3.5 h-10 rounded-lg font-label text-[13px] font-semibold transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
-                          isConfirmed
+                          isUnavailable
                             ? 'bg-light-surface-container text-light-on-surface-variant cursor-not-allowed'
                             : isReserved
                             ? 'bg-light-secondary-container text-light-on-secondary-container hover:bg-[#FFC645] cursor-pointer'
                             : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container cursor-pointer'
                         }`}
                       >
-                        {isConfirmed
+                        {isSold
+                          ? 'Sold'
+                          : isConfirmed
                           ? 'Confirmed'
                           : isReserved
                           ? 'Reserved'

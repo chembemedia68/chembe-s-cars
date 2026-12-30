@@ -88,7 +88,7 @@ create table if not exists public.vehicles (
   documents text[] not null default '{}',
   is_user_listing boolean not null default false,
   seller_phone text,
-  status text not null default 'Available' check (status in ('Available', 'Reserved', 'Confirmed')),
+  status text not null default 'Available' check (status in ('Available', 'Reserved', 'Confirmed', 'Sold')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );

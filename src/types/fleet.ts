@@ -2,7 +2,7 @@ export type VehicleCategory = 'all' | 'Pickup 4x4' | 'SUV';
 
 export type YardLocation = 'all' | 'Lusaka' | 'Kitwe' | 'Ndola';
 
-export type VehicleStatus = 'Available' | 'Reserved' | 'Confirmed';
+export type VehicleStatus = 'Available' | 'Reserved' | 'Confirmed' | 'Sold';
 
 export type CurrencyCode = 'ZMW' | 'USD';
 

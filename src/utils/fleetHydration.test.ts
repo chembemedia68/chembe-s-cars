@@ -75,3 +75,33 @@ test('hydrateFleetFromRemote appends expanded catalog only when none are present
   const hydratedModern = hydrateFleetFromRemote(modernRemote, seed);
   assert.equal(hydratedModern.length, 2);
 });
+
+test('getNextVehicleId avoids collisions after deletions or gaps', async () => {
+  const { getNextVehicleId } = await import('./fleetHydration');
+  assert.equal(getNextVehicleId([]), 'ZM-105');
+  assert.equal(
+    getNextVehicleId([
+      makeVehicle('ZM-101', '/a.jpg'),
+      makeVehicle('ZM-114', '/b.jpg'),
+      makeVehicle('USR-900', '/c.jpg'),
+    ]),
+    'ZM-115'
+  );
+  assert.equal(
+    getNextVehicleId([
+      makeVehicle('ZM-101', '/a.jpg'),
+      makeVehicle('ZM-105', '/b.jpg'),
+      makeVehicle('zm-120', '/c.jpg'),
+    ]),
+    'ZM-121'
+  );
+});
+
+test('matchesFleetPriceFilter shows vehicles above 2,000,000 ZMW when Any price is selected', async () => {
+  const { ANY_PRICE_THRESHOLD_ZMW, matchesFleetPriceFilter } = await import('./fleetHydration');
+  assert.equal(matchesFleetPriceFilter(3_450_000, ANY_PRICE_THRESHOLD_ZMW), true);
+  assert.equal(matchesFleetPriceFilter(850_000, ANY_PRICE_THRESHOLD_ZMW), true);
+  assert.equal(matchesFleetPriceFilter(850_000, 850_000), true);
+  assert.equal(matchesFleetPriceFilter(900_000, 850_000), false);
+});
+

@@ -26,6 +26,8 @@ const RGB = {
   goldInk: [120, 74, 0] as const,
   emerald: [15, 118, 82] as const,
   emeraldSoft: [220, 245, 234] as const,
+  crimson: [165, 32, 42] as const,
+  crimsonSoft: [254, 226, 226] as const,
   surface: [244, 246, 250] as const,
   surfaceAlt: [249, 250, 252] as const,
   border: [218, 224, 235] as const,
@@ -276,7 +278,9 @@ export async function createVehicleSpecSheetPdf({
     bg: readonly [number, number, number];
     fg: readonly [number, number, number];
   } =
-    status === 'Confirmed'
+    status === 'Sold'
+      ? { bg: RGB.crimsonSoft, fg: RGB.crimson }
+      : status === 'Confirmed'
       ? { bg: RGB.navy, fg: RGB.white }
       : status === 'Reserved'
       ? { bg: RGB.goldSoft, fg: RGB.goldInk }

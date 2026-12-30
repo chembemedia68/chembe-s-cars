@@ -55,6 +55,7 @@ export interface SupabaseStorePayload {
   } | null;
   reservedVehicleIdsFromDb: string[] | null;
   confirmedVehicleIdsFromDb: string[] | null;
+  soldVehicleIdsFromDb: string[] | null;
   tablesReady: boolean;
 }
 
@@ -127,7 +128,9 @@ function mapSettingsToRow(settings: FeatureSettings, userId?: string | null) {
 function mapVehicleFromRow(row: Record<string, unknown>): Vehicle & { _status?: VehicleStatus } {
   const statusVal = row.status;
   const status: VehicleStatus =
-    statusVal === 'Reserved' || statusVal === 'Confirmed' ? statusVal : 'Available';
+    statusVal === 'Reserved' || statusVal === 'Confirmed' || statusVal === 'Sold'
+      ? statusVal
+      : 'Available';
   return {
     id: String(row.id),
     title: String(row.title ?? ''),
@@ -382,6 +385,9 @@ export async function loadSupabaseStoreData(): Promise<SupabaseStorePayload> {
   const confirmedFromDb = mappedVehicles
     ? mappedVehicles.filter((v) => v._status === 'Confirmed').map((v) => v.id)
     : null;
+  const soldFromDb = mappedVehicles
+    ? mappedVehicles.filter((v) => v._status === 'Sold').map((v) => v.id)
+    : null;
 
   const cleanVehicles = mappedVehicles
     ? mappedVehicles.map(({ _status: _omit, ...rest }) => rest)
@@ -569,6 +575,7 @@ export async function loadSupabaseStoreData(): Promise<SupabaseStorePayload> {
     preferences,
     reservedVehicleIdsFromDb: reservedFromDb,
     confirmedVehicleIdsFromDb: confirmedFromDb,
+    soldVehicleIdsFromDb: soldFromDb,
     tablesReady,
   };
 }
@@ -592,42 +599,89 @@ export async function updateAppSettingsDb(settings: FeatureSettings): Promise<bo
 // -----------------------------------------------------------------------------
 // Vehicles (Admin & User Seller Listings)
 // -----------------------------------------------------------------------------
-export async function createVehicleDb(vehicle: Vehicle): Promise<boolean> {
+export interface VehicleDbResult {
+  ok: boolean;
+  error?: string;
+}
+
+export async function createVehicleDb(
+  vehicle: Vehicle,
+  status: VehicleStatus = 'Available'
+): Promise<VehicleDbResult> {
   const userId = await getActiveAuthUserId();
-  if (!userId) return false;
+  if (!userId) return { ok: false, error: 'Sign in as admin to save vehicles to Supabase.' };
   const { error } = await supabase
     .from('vehicles')
-    .insert(mapVehicleToRow(vehicle, { userId, status: 'Available' }));
+    .insert(mapVehicleToRow(vehicle, { userId, status }));
   if (error) {
     handleDbError('create vehicle', error);
-    return false;
+    return { ok: false, error: error.message || error.code || 'Could not save vehicle.' };
   }
-  return true;
+  return { ok: true };
 }
 
-export async function updateVehicleDb(vehicle: Vehicle): Promise<boolean> {
+export async function updateVehicleDb(
+  vehicle: Vehicle,
+  status?: VehicleStatus
+): Promise<VehicleDbResult> {
   const userId = await getActiveAuthUserId();
-  if (!userId) return false;
-  const { error } = await supabase
+  if (!userId) return { ok: false, error: 'Sign in as admin to update vehicles in Supabase.' };
+  const payload = mapVehicleToRow(vehicle, status ? { status } : undefined);
+  const { data, error } = await supabase
     .from('vehicles')
-    .update(mapVehicleToRow(vehicle))
-    .eq('id', vehicle.id);
+    .update(payload)
+    .eq('id', vehicle.id)
+    .select('id');
   if (error) {
     handleDbError('update vehicle', error);
-    return false;
+    return { ok: false, error: error.message || error.code || 'Could not update vehicle.' };
   }
-  return true;
+  // If this was a local/seeded vehicle not yet stored in Supabase, insert it now
+  // so future refreshes and buyers see the saved changes.
+  if (!data || data.length === 0) {
+    const { error: insertError } = await supabase
+      .from('vehicles')
+      .insert(mapVehicleToRow(vehicle, { userId, status: status ?? 'Available' }));
+    if (insertError) {
+      handleDbError('insert missing vehicle on update', insertError);
+      return {
+        ok: false,
+        error: insertError.message || insertError.code || 'Could not persist vehicle.',
+      };
+    }
+  }
+  return { ok: true };
 }
 
-export async function updateVehicleStatusDb(id: string, status: VehicleStatus): Promise<boolean> {
+export async function updateVehicleStatusDb(
+  id: string,
+  status: VehicleStatus,
+  fallbackVehicle?: Vehicle
+): Promise<VehicleDbResult> {
   const userId = await getActiveAuthUserId();
-  if (!userId) return false;
-  const { error } = await supabase.from('vehicles').update({ status }).eq('id', id);
+  if (!userId) return { ok: false, error: 'Sign in as admin to update vehicle status.' };
+  const { data, error } = await supabase
+    .from('vehicles')
+    .update({ status })
+    .eq('id', id)
+    .select('id');
   if (error) {
     handleDbError('update vehicle status', error);
-    return false;
+    return { ok: false, error: error.message || error.code || 'Could not update vehicle status.' };
   }
-  return true;
+  if ((!data || data.length === 0) && fallbackVehicle) {
+    const { error: insertError } = await supabase
+      .from('vehicles')
+      .insert(mapVehicleToRow(fallbackVehicle, { userId, status }));
+    if (insertError) {
+      handleDbError('insert missing vehicle on status update', insertError);
+      return {
+        ok: false,
+        error: insertError.message || insertError.code || 'Could not save vehicle status.',
+      };
+    }
+  }
+  return { ok: true };
 }
 
 export async function deleteVehicleDb(id: string): Promise<boolean> {

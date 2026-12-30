@@ -55,6 +55,9 @@ test('buildHoldSummary calculates 10% hold deposit and remaining balance', () =>
   assert.equal(summary.priceFormatted, 'ZMW 795,000');
   assert.equal(summary.depositFormatted, 'ZMW 79,500');
   assert.equal(summary.balanceFormatted, 'ZMW 715,500');
+  assert.equal(buildHoldSummary(SAMPLE_VEHICLE, 'Sold', 'ZMW').statusLabel, 'SOLD');
+  assert.equal(buildHoldSummary(SAMPLE_VEHICLE, 'Reserved', 'ZMW').statusLabel, 'RESERVED');
+  assert.equal(buildHoldSummary(SAMPLE_VEHICLE, 'Confirmed', 'ZMW').statusLabel, 'CONFIRMED');
 });
 
 test('buildVehicleSpecRows returns all 10 structured specification rows', () => {

@@ -44,3 +44,32 @@ export function hydrateFleetFromRemote(remoteVehicles: Vehicle[], seedFleet: Veh
   const missingExpanded = expandedSeedCars.filter((v) => !remoteIds.has(v.id));
   return [...healed, ...missingExpanded];
 }
+
+export const ANY_PRICE_THRESHOLD_ZMW = 2_000_000;
+
+/**
+ * Treats the default "Any price" ceiling as unlimited so vehicles priced above
+ * ZMW 2,000,000 always appear in Live Inventory unless a lower cap is chosen.
+ */
+export function matchesFleetPriceFilter(priceZmw: number, maxPriceZmw: number): boolean {
+  if (maxPriceZmw >= ANY_PRICE_THRESHOLD_ZMW) return true;
+  return priceZmw <= maxPriceZmw;
+}
+
+/**
+ * Computes the next unused ZM-<number> ID so deleting vehicles or gaps in the
+ * catalog can never cause duplicate primary-key collisions on upload.
+ */
+export function getNextVehicleId(vehicles: ReadonlyArray<Pick<Vehicle, 'id'>>): string {
+  let maxNumber = 104;
+  for (const vehicle of vehicles) {
+    const match = /^ZM-(\d+)$/i.exec(vehicle.id.trim());
+    if (!match) continue;
+    const parsed = Number.parseInt(match[1], 10);
+    if (Number.isFinite(parsed) && parsed > maxNumber) {
+      maxNumber = parsed;
+    }
+  }
+  return `ZM-${maxNumber + 1}`;
+}
+

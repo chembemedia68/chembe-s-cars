@@ -96,7 +96,9 @@ export function buildHoldSummary(
     depositFormatted: formatMoney(depositZmw, currency, exchangeRate),
     balanceFormatted: formatMoney(balanceZmw, currency, exchangeRate),
     statusLabel:
-      status === 'Confirmed'
+      status === 'Sold'
+        ? 'SOLD'
+        : status === 'Confirmed'
         ? 'CONFIRMED'
         : status === 'Reserved'
         ? 'RESERVED'

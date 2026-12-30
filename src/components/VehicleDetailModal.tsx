@@ -85,8 +85,12 @@ export function VehicleDetailModal({
 
   const isReserved = status === 'Reserved';
   const isConfirmed = status === 'Confirmed';
+  const isSold = status === 'Sold';
+  const isUnavailable = isConfirmed || isSold;
 
-  const statusBadgeClass = isConfirmed
+  const statusBadgeClass = isSold
+    ? 'bg-light-error-container text-light-on-error-container'
+    : isConfirmed
     ? 'bg-light-primary text-light-on-primary'
     : isReserved
     ? 'bg-light-secondary-container text-light-on-secondary-container'
@@ -415,17 +419,19 @@ export function VehicleDetailModal({
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-4 border-t border-light-outline-variant">
             <button
               type="button"
-              disabled={isConfirmed}
+              disabled={isUnavailable}
               onClick={() => onToggleReserve(vehicle)}
               className={`flex-1 min-h-[46px] px-5 py-2.5 rounded-lg font-label text-[14px] font-semibold transition-colors whitespace-nowrap ${
-                isConfirmed
+                isUnavailable
                   ? 'bg-light-surface-container text-light-on-surface-variant cursor-not-allowed'
                   : isReserved
                   ? 'bg-light-secondary-container text-light-on-secondary-container hover:bg-brand-gold cursor-pointer'
                   : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container cursor-pointer'
               }`}
             >
-              {isConfirmed
+              {isSold
+                ? 'Sold'
+                : isConfirmed
                 ? 'Reservation Confirmed'
                 : isReserved
                 ? 'Remove from Reserved Bag'
