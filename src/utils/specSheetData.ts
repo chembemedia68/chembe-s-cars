@@ -152,3 +152,27 @@ export function computeCoverCrop(
     height: cropHeight,
   };
 }
+
+/**
+ * Returns the cover photo first followed by unique non-empty gallery photos
+ * so the PDF displays every vehicle image exactly once in listing order.
+ */
+export function collectUniqueVehiclePhotos(
+  vehicle: Pick<Vehicle, 'image' | 'galleryImages'>,
+  maxTotal = 9
+): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  const candidates = [vehicle.image, ...(vehicle.galleryImages ?? [])];
+
+  for (const raw of candidates) {
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+    if (result.length >= maxTotal) break;
+  }
+
+  return result;
+}
+

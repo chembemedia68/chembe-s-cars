@@ -97,3 +97,23 @@ test('computeCoverCrop center-crops wide and tall images accurately', () => {
 test('sanitizePdfText normalizes unsupported punctuation cleanly', () => {
   assert.equal(sanitizePdfText("Chembe’s — “clean” ✅"), "Chembe's - \"clean\" ");
 });
+
+test('collectUniqueVehiclePhotos keeps cover first and removes blanks and duplicates', async () => {
+  const { collectUniqueVehiclePhotos } = await import('./specSheetData');
+  const photos = collectUniqueVehiclePhotos({
+    image: 'user/vehicles/ZM-119/cover.jpg',
+    galleryImages: [
+      '',
+      'user/vehicles/ZM-119/cover.jpg',
+      'user/vehicles/ZM-119/side.jpg',
+      '  https://example.com/interior.jpg  ',
+      'user/vehicles/ZM-119/side.jpg',
+    ],
+  });
+  assert.deepEqual(photos, [
+    'user/vehicles/ZM-119/cover.jpg',
+    'user/vehicles/ZM-119/side.jpg',
+    'https://example.com/interior.jpg',
+  ]);
+});
+

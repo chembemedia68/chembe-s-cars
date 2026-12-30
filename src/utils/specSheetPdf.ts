@@ -1,12 +1,17 @@
 import { jsPDF } from 'jspdf';
+import {
+  downloadAppFileBlob,
+  getSignedFileUrl,
+  isStoragePath,
+} from '../lib/supabaseStorage';
 import type { CurrencyCode, Vehicle, VehicleStatus } from '../types/fleet';
 import {
   buildHoldSummary,
   buildSpecSheetFilename,
   buildVehicleSpecRows,
   buildVehicleWhatsappUrl,
+  collectUniqueVehiclePhotos,
   COMPANY_CONTACT,
-  computeCoverCrop,
   fitContain,
   sanitizePdfText,
 } from './specSheetData';
@@ -38,10 +43,10 @@ const RGB = {
   whiteSoft: [219, 230, 246] as const,
 };
 
-function loadHtmlImage(src: string): Promise<HTMLImageElement> {
+function loadHtmlImage(src: string, useCrossOrigin = false): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    if (/^https?:\/\//i.test(src) && !src.startsWith(window.location.origin)) {
+    if (useCrossOrigin) {
       img.crossOrigin = 'anonymous';
     }
     img.decoding = 'async';
@@ -51,9 +56,56 @@ function loadHtmlImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+async function blobToExactImageAsset(
+  blob: Blob,
+  maxWidthPx: number,
+  maxHeightPx: number
+): Promise<LoadedImageAsset | null> {
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await loadHtmlImage(objectUrl, false);
+    return renderExactImageToCanvas(img, maxWidthPx, maxHeightPx);
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function renderExactImageToCanvas(
+  img: HTMLImageElement,
+  maxWidthPx: number,
+  maxHeightPx: number
+): LoadedImageAsset | null {
+  const natW = img.naturalWidth || img.width;
+  const natH = img.naturalHeight || img.height;
+  if (natW <= 0 || natH <= 0) return null;
+
+  const fitted = fitContain(natW, natH, maxWidthPx, maxHeightPx);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(fitted.width));
+  canvas.height = Math.max(1, Math.round(fitted.height));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  // Draw the entire source image at its exact original aspect ratio (zero cropping)
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+  return {
+    dataUrl: canvas.toDataURL('image/jpeg', 0.94),
+    width: canvas.width,
+    height: canvas.height,
+    format: 'JPEG',
+  };
+}
+
 async function loadLogoAsset(src: string): Promise<LoadedImageAsset | null> {
   try {
-    const img = await loadHtmlImage(src);
+    const img = await loadHtmlImage(src, false);
     const maxDim = 900;
     const fitted = fitContain(img.naturalWidth, img.naturalHeight, maxDim, maxDim);
     const canvas = document.createElement('canvas');
@@ -76,43 +128,70 @@ async function loadLogoAsset(src: string): Promise<LoadedImageAsset | null> {
 }
 
 async function loadVehiclePhotoAsset(
-  src: string,
-  targetWidthPx: number,
-  targetHeightPx: number
+  rawSrc: string,
+  maxWidthPx = 1600,
+  maxHeightPx = 1200
 ): Promise<LoadedImageAsset | null> {
+  const src = rawSrc.trim();
   if (!src) return null;
+
+  // 1) Resolve private/public Supabase Storage paths directly as a Blob
+  //    so uploaded car images never 404 or hit CORS canvas tainting.
+  if (isStoragePath(src)) {
+    const blob = await downloadAppFileBlob(src);
+    if (blob) {
+      const asset = await blobToExactImageAsset(blob, maxWidthPx, maxHeightPx);
+      if (asset) return asset;
+    }
+    const signedUrl = await getSignedFileUrl(src);
+    if (!signedUrl) return null;
+    return loadUrlAsExactAsset(signedUrl, maxWidthPx, maxHeightPx);
+  }
+
+  return loadUrlAsExactAsset(src, maxWidthPx, maxHeightPx);
+}
+
+async function loadUrlAsExactAsset(
+  url: string,
+  maxWidthPx: number,
+  maxHeightPx: number
+): Promise<LoadedImageAsset | null> {
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+
+  const isLocalOrInline =
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:') ||
+    trimmed.startsWith('/') ||
+    (typeof window !== 'undefined' && trimmed.startsWith(window.location.origin));
+
+  if (isLocalOrInline) {
+    try {
+      const img = await loadHtmlImage(trimmed, false);
+      return renderExactImageToCanvas(img, maxWidthPx, maxHeightPx);
+    } catch {
+      return null;
+    }
+  }
+
+  // For cross-origin URLs, fetch with cache:'no-store' first so a previous
+  // non-CORS <img> request does not leave a tainted response in the cache.
   try {
-    const img = await loadHtmlImage(src);
-    const crop = computeCoverCrop(
-      img.naturalWidth,
-      img.naturalHeight,
-      targetWidthPx,
-      targetHeightPx
-    );
-    const canvas = document.createElement('canvas');
-    canvas.width = targetWidthPx;
-    canvas.height = targetHeightPx;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    ctx.fillStyle = '#EEF2F6';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(
-      img,
-      crop.x,
-      crop.y,
-      crop.width,
-      crop.height,
-      0,
-      0,
-      canvas.width,
-      canvas.height
-    );
-    return {
-      dataUrl: canvas.toDataURL('image/jpeg', 0.88),
-      width: canvas.width,
-      height: canvas.height,
-      format: 'JPEG',
-    };
+    const response = await fetch(trimmed, { mode: 'cors', cache: 'no-store' });
+    if (response.ok) {
+      const blob = await response.blob();
+      if (blob.size > 0) {
+        const asset = await blobToExactImageAsset(blob, maxWidthPx, maxHeightPx);
+        if (asset) return asset;
+      }
+    }
+  } catch {
+    // Fall through to crossOrigin Image load
+  }
+
+  try {
+    const img = await loadHtmlImage(trimmed, true);
+    return renderExactImageToCanvas(img, maxWidthPx, maxHeightPx);
   } catch {
     return null;
   }
@@ -178,10 +257,16 @@ export async function createVehicleSpecSheetPdf({
   const contentWidth = pageWidth - margin * 2; // 182mm
   const issuedDate = formatIssueDate(new Date());
 
-  const [logoAsset, photoAsset] = await Promise.all([
+  const photoSources = collectUniqueVehiclePhotos(vehicle);
+  const [logoAsset, ...loadedPhotoAssets] = await Promise.all([
     loadLogoAsset(COMPANY_CONTACT.logoPath),
-    loadVehiclePhotoAsset(vehicle.image, 1140, 640),
+    ...photoSources.map((src) => loadVehiclePhotoAsset(src, 1600, 1200)),
   ]);
+  const photoAsset = loadedPhotoAssets[0] ?? null;
+  const galleryItems = loadedPhotoAssets
+    .slice(1)
+    .map((asset, idx) => (asset ? { asset, photoNumber: idx + 2 } : null))
+    .filter((item): item is { asset: LoadedImageAsset; photoNumber: number } => item !== null);
 
   const holdSummary = buildHoldSummary(vehicle, status, currency, exchangeRate);
   const specRows = buildVehicleSpecRows(vehicle);
@@ -329,12 +414,15 @@ export async function createVehicleSpecSheetPdf({
   const summaryW = contentWidth - photoW - gap; // 74.5mm
   const summaryX = margin + photoW + gap;
 
-  // Vehicle Photo frame
+  // Vehicle Photo frame — exact uncropped photo centered cleanly with zero overlays
+  doc.setFillColor(...RGB.surface);
+  doc.rect(margin, y, photoW, heroHeight, 'F');
   if (photoAsset) {
-    doc.addImage(photoAsset.dataUrl, photoAsset.format, margin, y, photoW, heroHeight);
+    const fitted = fitContain(photoAsset.width, photoAsset.height, photoW - 1.5, heroHeight - 1.5);
+    const imgX = margin + (photoW - fitted.width) / 2;
+    const imgY = y + (heroHeight - fitted.height) / 2;
+    doc.addImage(photoAsset.dataUrl, photoAsset.format, imgX, imgY, fitted.width, fitted.height);
   } else {
-    doc.setFillColor(...RGB.surface);
-    doc.rect(margin, y, photoW, heroHeight, 'F');
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(...RGB.inkSubtle);
@@ -345,14 +433,6 @@ export async function createVehicleSpecSheetPdf({
   doc.setDrawColor(...RGB.border);
   doc.setLineWidth(0.35);
   doc.rect(margin, y, photoW, heroHeight);
-
-  // Subtle photo corner badge for stock id
-  doc.setFillColor(...RGB.navyDark);
-  doc.roundedRect(margin + 2.8, y + heroHeight - 7.6, 21, 5, 1, 1, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.6);
-  doc.setTextColor(...RGB.white);
-  doc.text(sanitizePdfText(vehicle.id), margin + 13.3, y + heroHeight - 4.1, { align: 'center' });
 
   // Right-side Price & Hold Summary Card
   doc.setFillColor(...RGB.surface);
@@ -656,6 +736,99 @@ export async function createVehicleSpecSheetPdf({
       footerY,
       { align: 'right' }
     );
+  }
+
+  // Optional Photo Gallery pages when additional vehicle photos exist
+  if (galleryItems.length > 0) {
+    const perPage = 4; // 2 columns x 2 rows per page for crisp large uncropped photos
+    const totalPhotos = 1 + galleryItems.length;
+    const cellGap = 6;
+    const cellW = (contentWidth - cellGap) / 2;
+    const cellH = 104;
+    const captionH = 7;
+
+    for (let offset = 0; offset < galleryItems.length; offset += perPage) {
+      const slice = galleryItems.slice(offset, offset + perPage);
+      doc.addPage();
+
+      // Top accent strip
+      doc.setFillColor(...RGB.navy);
+      doc.rect(0, 0, pageWidth - 62, 2.8, 'F');
+      doc.setFillColor(...RGB.gold);
+      doc.rect(pageWidth - 62, 0, 62, 2.8, 'F');
+
+      // Gallery page header
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.setTextColor(...RGB.navy);
+      doc.text(sanitizePdfText(`PHOTO GALLERY - ${vehicle.id}`), margin, 16);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(...RGB.inkMuted);
+      doc.text(sanitizePdfText(vehicle.title), margin, 22);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...RGB.inkSubtle);
+      doc.text(
+        sanitizePdfText(`${COMPANY_CONTACT.shortName} · ${totalPhotos} Photos`),
+        pageWidth - margin,
+        16,
+        { align: 'right' }
+      );
+
+      doc.setDrawColor(...RGB.border);
+      doc.setLineWidth(0.35);
+      doc.line(margin, 26, pageWidth - margin, 26);
+
+      const gridTopY = 33;
+      slice.forEach((item, idx) => {
+        const col = idx % 2;
+        const row = Math.floor(idx / 2);
+        const x = margin + col * (cellW + cellGap);
+        const cellY = gridTopY + row * (cellH + captionH + cellGap);
+
+        doc.setFillColor(...RGB.surface);
+        doc.rect(x, cellY, cellW, cellH, 'F');
+
+        const fitted = fitContain(
+          item.asset.width,
+          item.asset.height,
+          cellW - 2,
+          cellH - 2
+        );
+        const imgX = x + (cellW - fitted.width) / 2;
+        const imgY = cellY + (cellH - fitted.height) / 2;
+        doc.addImage(item.asset.dataUrl, item.asset.format, imgX, imgY, fitted.width, fitted.height);
+
+        doc.setDrawColor(...RGB.border);
+        doc.setLineWidth(0.3);
+        doc.rect(x, cellY, cellW, cellH);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.5);
+        doc.setTextColor(...RGB.inkMuted);
+        doc.text(
+          sanitizePdfText(`Photo ${item.photoNumber} of ${totalPhotos} · ${vehicle.id}`),
+          x,
+          cellY + cellH + 4.8
+        );
+      });
+
+      // Gallery page footer
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.9);
+      doc.setTextColor(...RGB.inkSubtle);
+      doc.text(
+        sanitizePdfText(`${COMPANY_CONTACT.copyright}  ·  ${COMPANY_CONTACT.phoneDisplay}`),
+        margin,
+        footerY
+      );
+      doc.text(sanitizePdfText(`Generated ${issuedDate}`), pageWidth - margin, footerY, {
+        align: 'right',
+      });
+    }
   }
 
   return {

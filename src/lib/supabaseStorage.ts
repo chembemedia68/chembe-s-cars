@@ -145,6 +145,37 @@ export async function getSignedFileUrl(pathOrUrl: string | null | undefined): Pr
 }
 
 /**
+ * Downloads a file stored in "app-files" as a Blob so callers like the PDF
+ * exporter can embed the exact image without CORS/tainted-canvas failures.
+ */
+export async function downloadAppFileBlob(pathOrUrl: string | null | undefined): Promise<Blob | null> {
+  if (!pathOrUrl) return null;
+  const trimmed = pathOrUrl.trim();
+  if (!trimmed || !isStoragePath(trimmed)) return null;
+
+  try {
+    const { data, error } = await supabase.storage.from(STORAGE_BUCKET).download(trimmed);
+    if (!error && data && data.size > 0) {
+      return data;
+    }
+  } catch {
+    // Fall through to signed/public URL fetch
+  }
+
+  const resolvedUrl = await getSignedFileUrl(trimmed);
+  if (!resolvedUrl) return null;
+
+  try {
+    const response = await fetch(resolvedUrl, { mode: 'cors', cache: 'no-store' });
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    return blob.size > 0 ? blob : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Upload multiple image files in sequence to app-files under
  *   ${auth.uid()}/${featureName}/${itemId}/${uuid}.${extension}
  */
