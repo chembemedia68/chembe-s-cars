@@ -325,12 +325,16 @@ export default function App() {
     return (
       path === '/login' ||
       path === '/reset-password' ||
+      path === '/auth/callback' ||
       window.location.hash.includes('type=recovery')
     );
   });
   const [authInitialMode, setAuthInitialMode] = useState<AuthMode>(() => {
     if (typeof window === 'undefined') return 'signin';
     const path = window.location.pathname.toLowerCase();
+    if (path === '/auth/callback') {
+      return 'verify';
+    }
     if (path === '/reset-password' || window.location.hash.includes('type=recovery')) {
       return 'reset';
     }
@@ -2104,6 +2108,11 @@ export default function App() {
         onDeletePriceAlert={handleDeletePriceAlert}
         onSaveVehicleNote={handleSaveVehicleNote}
         onClearRecentlyViewed={handleClearRecentlyViewed}
+        onAuthVerified={(message) => {
+          setAuthModalOpen(false);
+          setAuthInitialMode('signin');
+          showToast(message);
+        }}
         onNotify={showToast}
       />
 

@@ -1,6 +1,21 @@
-import { useEffect, useState } from 'react';
-import { Eye, EyeOff, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Eye, EyeOff, Loader2, MailCheck, X } from 'lucide-react';
 import { supabase } from '../supabaseClient';
+import {
+  CHECK_EMAIL_HEADING,
+  CHECK_EMAIL_MESSAGE,
+  RESEND_COOLDOWN_SECONDS,
+  RESEND_RATE_LIMIT_MESSAGE,
+  RESEND_SUCCESS_MESSAGE,
+  UNVERIFIED_SIGNIN_MESSAGE,
+  getAuthCallbackUrl,
+  getFriendlyVerificationError,
+  getResetPasswordUrl,
+  isDuplicateSignupError,
+  isRateLimitError,
+  isUnverifiedEmailError,
+  parseAuthCallbackParams,
+} from '../utils/authUrls';
 import { UserProfileView } from './UserProfileView';
 import type {
   CurrencyCode,
@@ -15,7 +30,7 @@ import type {
   VehicleNote,
 } from '../types/fleet';
 
-export type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset';
+export type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset' | 'check-email' | 'verify';
 
 const REMEMBERED_EMAIL_KEY = 'chembe_cars_remembered_email';
 
@@ -52,7 +67,12 @@ interface AuthModalProps {
   onDeletePriceAlert: (id: string) => void;
   onSaveVehicleNote: (vehicleId: string, text: string) => void;
   onClearRecentlyViewed: () => void;
+  onAuthVerified?: (message: string) => void;
   onNotify?: (msg: string) => void;
+}
+
+function getConfiguredSiteUrl(): string | undefined {
+  return (import.meta.env.VITE_SITE_URL as string | undefined)?.trim() || undefined;
 }
 
 export function AuthModal({
@@ -88,6 +108,7 @@ export function AuthModal({
   onDeletePriceAlert,
   onSaveVehicleNote,
   onClearRecentlyViewed,
+  onAuthVerified,
   onNotify,
 }: AuthModalProps) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
@@ -102,58 +123,321 @@ export function AuthModal({
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // Email verification & resend state
+  const [verificationEmail, setVerificationEmail] = useState('');
+  const [unverifiedSignin, setUnverifiedSignin] = useState(false);
+  const [resendLoading, setResendLoading] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resendNotice, setResendNotice] = useState<string | null>(null);
+  const [resendError, setResendError] = useState<string | null>(null);
+  const [verifyState, setVerifyState] = useState<'idle' | 'verifying' | 'error'>('idle');
+  const [verifyErrorText, setVerifyErrorText] = useState<string | null>(null);
+
+  const handledCallbackRef = useRef<string | null>(null);
+
+  // Countdown timer for Resend verification email cooldown
   useEffect(() => {
-    if (open) {
-      const params = new URLSearchParams(window.location.search);
-      const signupStatus = params.get('signup');
-      const resetStatus = params.get('reset');
-      const prefilledEmail = params.get('email');
-      const path = window.location.pathname.toLowerCase();
-      const isRecoveryHash = window.location.hash.includes('type=recovery');
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
 
-      let savedEmail = '';
-      try {
-        savedEmail = window.localStorage.getItem(REMEMBERED_EMAIL_KEY) ?? '';
-      } catch {
-        savedEmail = '';
-      }
-
-      if (initialMode === 'reset' || path === '/reset-password' || isRecoveryHash) {
-        setMode('reset');
-        setNotice(null);
-      } else if (signupStatus === 'success') {
-        setMode('signin');
-        if (prefilledEmail) setEmail(prefilledEmail);
-        setNotice(
-          'Your account has been created. Please check your email and verify your address before logging in.'
-        );
-      } else if (resetStatus === 'success') {
-        setMode('signin');
-        if (prefilledEmail) setEmail(prefilledEmail);
-        setNotice('Your password has been updated. You can now sign in with your new password.');
+  const finishVerificationSuccess = useCallback(
+    (message: string) => {
+      window.history.replaceState({}, '', '/');
+      setVerifyState('idle');
+      setVerifyErrorText(null);
+      setUnverifiedSignin(false);
+      if (onAuthVerified) {
+        onAuthVerified(message);
       } else {
-        setMode(initialMode);
-        setNotice(null);
-        if (savedEmail) {
-          setEmail(savedEmail);
-          setRememberLogin(true);
-        }
+        onClose();
+        onNotify?.(message);
       }
+    },
+    [onAuthVerified, onClose, onNotify]
+  );
 
-      setConfirmPassword('');
-      setShowPassword(false);
-      setShowConfirmPassword(false);
-      setError(null);
-      setSubmitting(false);
+  // Initialize modal state whenever opened or initialMode changes
+  useEffect(() => {
+    if (!open) return;
+
+    const params = new URLSearchParams(window.location.search);
+    const signupStatus = params.get('signup');
+    const resetStatus = params.get('reset');
+    const verifiedStatus = params.get('verified');
+    const prefilledEmail = params.get('email');
+    const path = window.location.pathname.toLowerCase();
+    const isRecoveryHash = window.location.hash.includes('type=recovery');
+
+    let savedEmail = '';
+    try {
+      savedEmail = window.localStorage.getItem(REMEMBERED_EMAIL_KEY) ?? '';
+    } catch {
+      savedEmail = '';
     }
+
+    if (initialMode === 'verify' || path === '/auth/callback') {
+      setMode('verify');
+      setVerifyState('verifying');
+      setVerifyErrorText(null);
+      setNotice(null);
+    } else if (initialMode === 'reset' || path === '/reset-password' || isRecoveryHash) {
+      setMode('reset');
+      setNotice(null);
+    } else if (signupStatus === 'success' || signupStatus === 'pending') {
+      setMode('check-email');
+      if (prefilledEmail) {
+        setEmail(prefilledEmail);
+        setVerificationEmail(prefilledEmail);
+      }
+      setNotice(CHECK_EMAIL_MESSAGE);
+    } else if (verifiedStatus === 'success') {
+      setMode('signin');
+      if (prefilledEmail) setEmail(prefilledEmail);
+      setNotice('Your email address is verified. You can now sign in.');
+    } else if (resetStatus === 'success') {
+      setMode('signin');
+      if (prefilledEmail) setEmail(prefilledEmail);
+      setNotice('Your password has been updated. You can now sign in with your new password.');
+    } else {
+      setMode(initialMode);
+      setNotice(null);
+      if (savedEmail) {
+        setEmail(savedEmail);
+        setRememberLogin(true);
+      }
+    }
+
+    setConfirmPassword('');
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+    setError(null);
+    setUnverifiedSignin(false);
+    setResendNotice(null);
+    setResendError(null);
+    setSubmitting(false);
   }, [open, initialMode]);
 
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  // Process /auth/callback links safely (token_hash, PKCE ?code=, implicit hash, or errors)
+  useEffect(() => {
+    if (!open || mode !== 'verify') return;
+
+    const callbackKey = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (handledCallbackRef.current === callbackKey) return;
+    handledCallbackRef.current = callbackKey;
+
+    const runVerification = async () => {
+      setVerifyState('verifying');
+      setVerifyErrorText(null);
+
+      const parsed = parseAuthCallbackParams(window.location.search, window.location.hash);
+
+      const checkAlreadyVerifiedSession = async (): Promise<boolean> => {
+        const { data } = await supabase.auth.getSession();
+        return Boolean(data.session?.user?.email_confirmed_at);
+      };
+
+      try {
+        // Explicit error in query string or URL hash
+        if (parsed.hasError) {
+          if (await checkAlreadyVerifiedSession()) {
+            if (isMountedRef.current) {
+              finishVerificationSuccess("Your email is already verified. You're signed in.");
+            }
+            return;
+          }
+          window.history.replaceState({}, '', '/auth/callback');
+          if (isMountedRef.current) {
+            setVerifyState('error');
+            setVerifyErrorText(getFriendlyVerificationError(parsed.errorKind));
+          }
+          return;
+        }
+
+        // Cross-device token_hash link (recommended SPA template format)
+        if (parsed.tokenHash && parsed.type) {
+          const { data, error: otpError } = await supabase.auth.verifyOtp({
+            token_hash: parsed.tokenHash,
+            type: parsed.type,
+          });
+
+          if (otpError) {
+            if (await checkAlreadyVerifiedSession()) {
+              if (isMountedRef.current) {
+                finishVerificationSuccess("Your email is already verified. You're signed in.");
+              }
+              return;
+            }
+            window.history.replaceState({}, '', '/auth/callback');
+            if (isMountedRef.current) {
+              const kind = /expired/i.test(otpError.message) ? 'expired' : 'invalid';
+              setVerifyState('error');
+              setVerifyErrorText(getFriendlyVerificationError(kind));
+            }
+            return;
+          }
+
+          if (parsed.type === 'recovery') {
+            window.history.replaceState({}, '', '/reset-password');
+            if (isMountedRef.current) {
+              setVerifyState('idle');
+              setMode('reset');
+            }
+            return;
+          }
+
+          if (data.session?.user) {
+            if (isMountedRef.current) {
+              finishVerificationSuccess('Email verified! Welcome to Chembe’s Cars.');
+            }
+            return;
+          }
+
+          window.history.replaceState({}, '', '/login?verified=success');
+          if (isMountedRef.current) {
+            setVerifyState('idle');
+            setMode('signin');
+            setNotice('Your email address is verified. You can now sign in.');
+          }
+          return;
+        }
+
+        // PKCE code exchange flow (?code=...)
+        if (parsed.code) {
+          const { data, error: exchangeError } = await supabase.auth.exchangeCodeForSession(
+            parsed.code
+          );
+
+          if (exchangeError) {
+            if (await checkAlreadyVerifiedSession()) {
+              if (isMountedRef.current) {
+                finishVerificationSuccess("Your email is already verified. You're signed in.");
+              }
+              return;
+            }
+            window.history.replaceState({}, '', '/auth/callback');
+            if (isMountedRef.current) {
+              const kind = /expired/i.test(exchangeError.message) ? 'expired' : 'invalid';
+              setVerifyState('error');
+              setVerifyErrorText(getFriendlyVerificationError(kind));
+            }
+            return;
+          }
+
+          if (parsed.type === 'recovery') {
+            window.history.replaceState({}, '', '/reset-password');
+            if (isMountedRef.current) {
+              setVerifyState('idle');
+              setMode('reset');
+            }
+            return;
+          }
+
+          if (data.session?.user) {
+            if (isMountedRef.current) {
+              finishVerificationSuccess('Email verified! Welcome to Chembe’s Cars.');
+            }
+            return;
+          }
+
+          window.history.replaceState({}, '', '/login?verified=success');
+          if (isMountedRef.current) {
+            setVerifyState('idle');
+            setMode('signin');
+            setNotice('Your email address is verified. You can now sign in.');
+          }
+          return;
+        }
+
+        // Implicit hash tokens (#access_token=...) or revisited /auth/callback by an already signed-in user
+        const alreadyVerified = await checkAlreadyVerifiedSession();
+        if (alreadyVerified) {
+          if (isMountedRef.current) {
+            finishVerificationSuccess(
+              parsed.hasAccessToken
+                ? 'Email verified! Welcome to Chembe’s Cars.'
+                : "Your email is already verified. You're signed in."
+            );
+          }
+          return;
+        }
+
+        window.history.replaceState({}, '', '/auth/callback');
+        if (isMountedRef.current) {
+          setVerifyState('error');
+          setVerifyErrorText(getFriendlyVerificationError('expired'));
+        }
+      } catch {
+        if (isMountedRef.current) {
+          setVerifyState('error');
+          setVerifyErrorText(getFriendlyVerificationError('invalid'));
+        }
+      }
+    };
+
+    void runVerification();
+  }, [open, mode, finishVerificationSuccess]);
+
   if (!open) return null;
+
+  const handleResendVerification = async (rawTargetEmail?: string) => {
+    const targetEmail = (rawTargetEmail ?? verificationEmail ?? email).trim().toLowerCase();
+    setResendError(null);
+    setResendNotice(null);
+
+    if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+      setResendError('Please enter a valid email address.');
+      return;
+    }
+
+    if (resendCooldown > 0 || resendLoading) return;
+
+    setResendLoading(true);
+    try {
+      const emailRedirectTo = getAuthCallbackUrl(
+        window.location.origin,
+        getConfiguredSiteUrl()
+      );
+      const { error: resendErr } = await supabase.auth.resend({
+        type: 'signup',
+        email: targetEmail,
+        options: { emailRedirectTo },
+      });
+
+      if (resendErr && isRateLimitError(resendErr)) {
+        setResendError(RESEND_RATE_LIMIT_MESSAGE);
+        return;
+      }
+
+      // Always show the same neutral success message whether or not the email exists
+      setVerificationEmail(targetEmail);
+      setResendNotice(RESEND_SUCCESS_MESSAGE);
+      setResendCooldown(RESEND_COOLDOWN_SECONDS);
+    } catch {
+      setResendError('Unable to send verification email right now. Please try again shortly.');
+    } finally {
+      setResendLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setNotice(null);
+    setResendNotice(null);
+    setResendError(null);
+    setUnverifiedSignin(false);
     setSubmitting(true);
 
     const trimmedEmail = email.trim();
@@ -161,17 +445,21 @@ export function AuthModal({
 
     try {
       if (mode === 'forgot') {
+        const redirectTo = getResetPasswordUrl(
+          window.location.origin,
+          getConfiguredSiteUrl()
+        );
         const { error: resetError } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
-          redirectTo: `${window.location.origin}/reset-password`,
+          redirectTo,
         });
 
-        if (resetError) {
-          setError(resetError.message);
+        if (resetError && isRateLimitError(resetError)) {
+          setError(RESEND_RATE_LIMIT_MESSAGE);
           return;
         }
 
         setNotice(
-          'Password reset link sent. Please check your email to choose a new password.'
+          'If an account exists for that email address, we have sent a password reset link.'
         );
         return;
       }
@@ -210,31 +498,48 @@ export function AuthModal({
       }
 
       if (mode === 'signup') {
-        const { data, error: authError } = await supabase.auth.signUp({
-          email: trimmedEmail,
-          password,
-          options: trimmedName ? { data: { name: trimmedName } } : undefined,
-        });
-
-        if (authError) {
-          setError(authError.message);
+        if (password.length < 6) {
+          setError('Password must be at least 6 characters long.');
           return;
         }
 
-        // Prevent auto-login even if email confirmation is disabled in Supabase
-        if (data.session) {
+        const emailRedirectTo = getAuthCallbackUrl(
+          window.location.origin,
+          getConfiguredSiteUrl()
+        );
+        const { data, error: authError } = await supabase.auth.signUp({
+          email: trimmedEmail,
+          password,
+          options: {
+            emailRedirectTo,
+            ...(trimmedName ? { data: { name: trimmedName } } : {}),
+          },
+        });
+
+        if (authError) {
+          if (isRateLimitError(authError)) {
+            setError(RESEND_RATE_LIMIT_MESSAGE);
+            return;
+          }
+          // Do not reveal whether the email address already has an account
+          if (!isDuplicateSignupError(authError)) {
+            setError('Unable to create your account right now. Please check your details and try again.');
+            return;
+          }
+        }
+
+        // Prevent auto-login before verification even if Confirm email were disabled
+        if (data?.session) {
           await supabase.auth.signOut();
         }
 
-        const nextUrl = `/login?signup=success&email=${encodeURIComponent(trimmedEmail)}`;
-        window.history.replaceState({}, '', nextUrl);
-        setMode('signin');
+        window.history.replaceState({}, '', '/login?signup=pending');
         setName('');
-        setEmail(trimmedEmail);
         setPassword('');
-        setNotice(
-          'Your account has been created. Please check your email and verify your address before logging in.'
-        );
+        setVerificationEmail(trimmedEmail);
+        setEmail(trimmedEmail);
+        setMode('check-email');
+        setNotice(CHECK_EMAIL_MESSAGE);
         return;
       }
 
@@ -244,7 +549,17 @@ export function AuthModal({
       });
 
       if (authError) {
-        setError(authError.message);
+        if (isUnverifiedEmailError(authError)) {
+          setVerificationEmail(trimmedEmail);
+          setUnverifiedSignin(true);
+          setError(UNVERIFIED_SIGNIN_MESSAGE);
+          return;
+        }
+        if (isRateLimitError(authError)) {
+          setError(RESEND_RATE_LIMIT_MESSAGE);
+          return;
+        }
+        setError('Invalid email address or password.');
         return;
       }
 
@@ -281,6 +596,52 @@ export function AuthModal({
     }
   };
 
+  const renderResendAction = (targetEmail?: string) => (
+    <div className="flex flex-col gap-2">
+      <button
+        type="button"
+        onClick={() => void handleResendVerification(targetEmail)}
+        disabled={resendLoading || resendCooldown > 0}
+        className="w-full min-h-[42px] rounded-lg border border-light-outline-variant bg-light-surface-container-low text-light-primary font-label text-[13px] font-semibold hover:bg-light-surface-container transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
+      >
+        {resendLoading && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+        {resendLoading
+          ? 'Sending verification email...'
+          : resendCooldown > 0
+          ? `Resend verification email (${resendCooldown}s)`
+          : 'Resend verification email'}
+      </button>
+      {resendNotice && (
+        <p
+          role="status"
+          className="rounded-lg bg-light-tertiary-container/60 border border-brand-emerald/30 px-3 py-2 font-label text-[12px] font-semibold text-light-tertiary"
+        >
+          {resendNotice}
+        </p>
+      )}
+      {resendError && (
+        <p role="alert" className="font-label text-[12px] font-semibold text-light-error">
+          {resendError}
+        </p>
+      )}
+    </div>
+  );
+
+  const modalTitle =
+    mode === 'verify'
+      ? verifyState === 'error'
+        ? 'Verification Link Issue'
+        : 'Verifying Email'
+      : mode === 'check-email'
+      ? CHECK_EMAIL_HEADING
+      : mode === 'reset'
+      ? 'Reset Password'
+      : mode === 'forgot'
+      ? 'Forgot Password'
+      : currentUser
+      ? 'My Profile & Settings'
+      : "Chembe's Cars Account";
+
   return (
     <div
       className="fixed inset-0 z-50 bg-light-scrim/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -291,7 +652,9 @@ export function AuthModal({
     >
       <div
         className={`w-full ${
-          currentUser && mode !== 'reset' ? 'max-w-2xl' : 'max-w-md'
+          currentUser && mode !== 'reset' && mode !== 'verify' && mode !== 'check-email'
+            ? 'max-w-2xl'
+            : 'max-w-md'
         } max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant p-6 md:p-7 shadow-xl flex flex-col gap-5`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -300,13 +663,7 @@ export function AuthModal({
             id="auth-modal-title"
             className="font-headline text-[22px] md:text-[24px] leading-tight font-semibold text-light-on-surface"
           >
-            {mode === 'reset'
-              ? 'Reset Password'
-              : mode === 'forgot'
-              ? 'Forgot Password'
-              : currentUser
-              ? 'My Profile & Settings'
-              : "Chembe's Cars Account"}
+            {modalTitle}
           </h2>
           <button
             type="button"
@@ -318,7 +675,7 @@ export function AuthModal({
           </button>
         </div>
 
-        {currentUser && mode !== 'reset' ? (
+        {currentUser && mode !== 'reset' && mode !== 'verify' && mode !== 'check-email' ? (
           <UserProfileView
             currentUser={currentUser}
             currency={currency}
@@ -350,6 +707,89 @@ export function AuthModal({
             onClearRecentlyViewed={onClearRecentlyViewed}
             onNotify={onNotify}
           />
+        ) : mode === 'verify' ? (
+          verifyState === 'verifying' ? (
+            <div className="py-6 flex flex-col items-center gap-3 text-center">
+              <Loader2 className="w-8 h-8 animate-spin text-light-primary" aria-hidden="true" />
+              <p className="font-body text-[14px] text-light-on-surface-variant">
+                Verifying your email address. Please wait a moment...
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4">
+              <p
+                role="alert"
+                className="rounded-lg bg-light-error-container/70 border border-light-error/30 px-3.5 py-2.5 font-body text-[13px] text-light-on-error-container"
+              >
+                {verifyErrorText || getFriendlyVerificationError('invalid')}
+              </p>
+              <label className="flex flex-col gap-1.5">
+                <span className="font-label text-[12px] font-semibold text-light-on-surface">
+                  Email address
+                </span>
+                <input
+                  type="email"
+                  autoComplete="email"
+                  value={verificationEmail || email}
+                  onChange={(e) => {
+                    setVerificationEmail(e.target.value);
+                    setEmail(e.target.value);
+                  }}
+                  placeholder="you@chembecars.zm"
+                  className="w-full rounded-lg border border-light-outline-variant bg-light-surface px-3.5 py-2.5 min-h-[42px] font-body text-[14px] text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                />
+              </label>
+              {renderResendAction(verificationEmail || email)}
+              <button
+                type="button"
+                onClick={() => {
+                  window.history.replaceState({}, '', '/login');
+                  setMode('signin');
+                  setVerifyState('idle');
+                  setVerifyErrorText(null);
+                  setResendNotice(null);
+                  setResendError(null);
+                }}
+                className="font-label text-[13px] font-semibold text-light-primary hover:underline cursor-pointer text-center"
+              >
+                Back to Sign In
+              </button>
+            </div>
+          )
+        ) : mode === 'check-email' ? (
+          <div className="flex flex-col gap-4">
+            <div className="rounded-xl bg-light-tertiary-container/50 border border-brand-emerald/25 p-4 flex items-start gap-3">
+              <MailCheck className="w-5 h-5 shrink-0 text-light-tertiary mt-0.5" aria-hidden="true" />
+              <div className="flex flex-col gap-1">
+                <p className="font-label text-[14px] font-semibold text-light-on-surface">
+                  {CHECK_EMAIL_MESSAGE}
+                </p>
+                {(verificationEmail || email) && (
+                  <p className="font-body text-[13px] text-light-on-surface-variant">
+                    Sent to <strong className="text-light-on-surface">{verificationEmail || email}</strong>.
+                    Be sure to check your spam or junk folder too.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {renderResendAction(verificationEmail || email)}
+
+            <button
+              type="button"
+              onClick={() => {
+                window.history.replaceState({}, '', '/login');
+                setMode('signin');
+                setNotice(null);
+                setError(null);
+                setResendNotice(null);
+                setResendError(null);
+              }}
+              className="w-full min-h-[42px] rounded-lg bg-light-primary text-light-on-primary font-label text-[14px] font-semibold hover:bg-light-primary-container transition-colors cursor-pointer"
+            >
+              Back to Sign In
+            </button>
+          </div>
         ) : (
           <>
             {(mode === 'signin' || mode === 'signup') && (
@@ -360,6 +800,9 @@ export function AuthModal({
                     setMode('signin');
                     setError(null);
                     setNotice(null);
+                    setUnverifiedSignin(false);
+                    setResendNotice(null);
+                    setResendError(null);
                   }}
                   className={`py-2 rounded-md font-label text-[14px] font-semibold transition-colors cursor-pointer ${
                     mode === 'signin'
@@ -375,6 +818,9 @@ export function AuthModal({
                     setMode('signup');
                     setError(null);
                     setNotice(null);
+                    setUnverifiedSignin(false);
+                    setResendNotice(null);
+                    setResendError(null);
                   }}
                   className={`py-2 rounded-md font-label text-[14px] font-semibold transition-colors cursor-pointer ${
                     mode === 'signup'
@@ -402,9 +848,10 @@ export function AuthModal({
             {(mode === 'signin' || mode === 'forgot') && notice && (
               <p
                 role="status"
-                className="rounded-lg bg-light-tertiary-container/60 border border-brand-emerald/30 px-3.5 py-2.5 font-label text-[12px] font-semibold text-light-tertiary"
+                className="rounded-lg bg-light-tertiary-container/60 border border-brand-emerald/30 px-3.5 py-2.5 font-label text-[12px] font-semibold text-light-tertiary inline-flex items-start gap-2"
               >
-                {notice}
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{notice}</span>
               </p>
             )}
 
@@ -461,6 +908,9 @@ export function AuthModal({
                           setShowPassword(false);
                           setError(null);
                           setNotice(null);
+                          setUnverifiedSignin(false);
+                          setResendNotice(null);
+                          setResendError(null);
                         }}
                         className="font-label text-[12px] font-semibold text-light-primary hover:underline cursor-pointer"
                       >
@@ -475,10 +925,16 @@ export function AuthModal({
                       type={showPassword ? 'text' : 'password'}
                       autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
                       required
-                      minLength={mode === 'reset' ? 6 : 4}
+                      minLength={mode === 'signup' || mode === 'reset' ? 6 : 4}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder={mode === 'reset' ? 'Enter new password' : 'Enter password'}
+                      placeholder={
+                        mode === 'reset'
+                          ? 'Enter new password'
+                          : mode === 'signup'
+                          ? 'At least 6 characters'
+                          : 'Enter password'
+                      }
                       className="w-full rounded-lg border border-light-outline-variant bg-light-surface pl-3.5 pr-10 py-2.5 min-h-[42px] font-body text-[14px] text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
                     />
                     <button
@@ -545,8 +1001,12 @@ export function AuthModal({
               )}
 
               {error && (
-                <p className="font-label text-[12px] font-semibold text-light-error">{error}</p>
+                <p role="alert" className="font-label text-[12px] font-semibold text-light-error">
+                  {error}
+                </p>
               )}
+
+              {mode === 'signin' && unverifiedSignin && renderResendAction(verificationEmail || email)}
 
               <button
                 type="submit"
